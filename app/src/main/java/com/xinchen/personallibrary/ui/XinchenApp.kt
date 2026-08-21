@@ -1,0 +1,240 @@
+package com.xinchen.personallibrary.ui
+
+import android.content.Intent
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+
+private val Ink = Color(0xFF20364F)
+private val Cream = Color(0xFFFBF8F1)
+private val Gold = Color(0xFFD9AD55)
+private val Muted = Color(0xFF697583)
+
+private data class Destination(val route: String, val label: String, val symbol: String)
+
+private val destinations = listOf(
+    Destination("home", "首页", "⌂"), Destination("library", "书架", "▤"),
+    Destination("timeline", "时间轴", "⌁"), Destination("ai", "AI", "✦"),
+    Destination("settings", "设置", "⚙"),
+)
+
+@Composable
+fun XinchenApp(viewModel: MainViewModel = viewModel()) {
+    val navController = rememberNavController()
+    val state by viewModel.uiState.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route ?: "home"
+
+    LaunchedEffect(state.saveMessage) {
+        state.saveMessage?.let {
+            snackbar.showSnackbar(it)
+            viewModel.consumeMessage()
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Cream,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                destinations.forEach { destination ->
+                    NavigationBarItem(
+                        selected = currentRoute == destination.route,
+                        onClick = {
+                            navController.navigate(destination.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Text(destination.symbol, fontSize = 20.sp) },
+                        label = { Text(destination.label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
+            composable("home") { HomeScreen(onNavigate = navController::navigate) }
+            composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
+            composable("reader") { ReaderScreen(state.selectedBook) { navController.navigate("record") } }
+            composable("record") { RecordScreen(onSave = viewModel::saveThought) }
+            composable("timeline") { TimelineScreen(state.thoughts) }
+            composable("ai") { AiScreen() }
+            composable("settings") { SettingsScreen() }
+        }
+    }
+}
+
+@Composable
+private fun Page(title: String, eyebrow: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Text(eyebrow.uppercase(), color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text(title, color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+        Text(subtitle, color = Muted, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 5.dp))
+        content()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun HomeScreen(onNavigate: (String) -> Unit) = Page("早上好，鑫辰", "xinchen · 思想图书馆", "把稍纵即逝的想法，慢慢养成你的精神花园。") {
+    Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("小辰今天很有精神", color = Color.White, fontWeight = FontWeight.Bold); Text("你已经连续记录 6 天。它从你的思考里获得成长。", color = Color(0xFFCBD5DF), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp)) }
+            Pet()
+        }
+    }
+    OutlinedTextField("", {}, Modifier.fillMaxWidth().padding(top = 15.dp), placeholder = { Text("问问自己：我何时感到真正快乐？") }, shape = RoundedCornerShape(17.dp), readOnly = true)
+    Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        QuickAction("▤", "打开书架", "library", onNavigate, Modifier.weight(1f)); QuickAction("⌁", "时间轴", "timeline", onNavigate, Modifier.weight(1f)); QuickAction("✦", "问 AI", "ai", onNavigate, Modifier.weight(1f))
+    }
+    SectionTitle("今日重读")
+    ThoughtCard("“风吹过来的时候，我忽然觉得生活很宽，所有答案都可以晚一点出现。”", "2026 年 8 月 12 日 · 海边", "#雀跃  #旅行  #自我")
+}
+
+@Composable private fun Pet() { Box(Modifier.size(76.dp).background(Color(0xFFE9BE66), CircleShape), contentAlignment = Alignment.Center) { Text("•  •\n⌣", color = Ink, fontSize = 22.sp, lineHeight = 17.sp) } }
+
+@Composable private fun QuickAction(symbol: String, label: String, route: String, go: (String) -> Unit, modifier: Modifier) {
+    Column(modifier.clickable { go(route) }.background(Color(0xFFEFE9DC), RoundedCornerShape(17.dp)).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(symbol, fontSize = 20.sp); Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit, onOpen: (Book) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            var name = it.lastPathSegment?.substringAfterLast('/') ?: "未命名书籍"
+            context.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) name = cursor.getString(0)
+            }
+            onImport(it.toString(), name.substringBeforeLast('.'))
+        }
+    }
+    Page("你的本地图书馆", "书架", "书籍由你导入并保存在手机中，我们只围绕阅读记录成长。") {
+        Button(
+            onClick = { launcher.launch(arrayOf("application/pdf", "application/epub+zip", "text/plain")) },
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Ink),
+        ) { Text("＋ 从文件导入书籍", modifier = Modifier.padding(vertical = 4.dp)) }
+        SectionTitle("正在阅读")
+        books.forEach { book ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onOpen(book) }, shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(58.dp).height(78.dp).background(Ink, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("书", color = Gold, fontFamily = FontFamily.Serif, fontSize = 24.sp) }
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(book.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("本地导入 · 已阅读 ${(book.progress * 100).toInt()}%", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 9.dp))
+                        LinearProgressIndicator(progress = { book.progress }, modifier = Modifier.fillMaxWidth(), color = Gold, trackColor = Color(0xFFEFE9DC))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderScreen(book: Book?, onWriteThought: () -> Unit) = Page(book?.title ?: "阅读器", "正在阅读 · 37%", "阅读数据只保存在本地。长按原文后可划线并记录联想。") {
+    Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp)) {
+            Text("第六章 · 觉醒", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("他明白了：一个人必须亲自去经历世界，才能真正认识它。智慧无法被传授，但可以在生命里被发现。", color = Ink, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 18.dp))
+            Text("河水一直向前，也始终存在于此刻。过去与未来并不彼此隔绝，而是在人的理解中重新相遇。", color = Ink, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 18.dp))
+        }
+    }
+    Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 针对这段文字记录联想") }
+    Text("下一阶段接入目录、字体、夜间模式、划线、书签和真实内容解析。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 12.dp))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecordScreen(onSave: (String, String, String) -> Unit) {
+    var content by remember { mutableStateOf("") }; var source by remember { mutableStateOf("") }; var mood by remember { mutableStateOf("平静") }
+    Page("此刻，你在想什么？", "快速记录", "写下一句话、一段感受，或书中打动你的内容。") {
+        Text("思想正文", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 20.dp, bottom = 7.dp))
+        OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth().height(180.dp), placeholder = { Text("开始记录……") }, shape = RoundedCornerShape(16.dp))
+        Text("来源（可选）", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 15.dp, bottom = 7.dp))
+        OutlinedTextField(source, { source = it }, Modifier.fillMaxWidth(), placeholder = { Text("例如：《悉达多》第 67 页") }, shape = RoundedCornerShape(16.dp))
+        Text("此刻的感受", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 15.dp, bottom = 7.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { listOf("平静", "雀跃", "困惑", "坚定").forEach { item -> Text(item, Modifier.clickable { mood = item }.border(1.dp, if (mood == item) Gold else Color.LightGray, RoundedCornerShape(50)).background(if (mood == item) Color(0xFFF1E8D3) else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 8.dp), fontSize = 12.sp) } }
+        Button(onClick = { onSave(content, source, mood); content = ""; source = "" }, enabled = content.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("保存到思想库", modifier = Modifier.padding(vertical = 4.dp)) }
+    }
+}
+
+@Composable private fun TimelineScreen(thoughts: List<Thought>) = Page("看见自己如何变化", "思想时间轴", "记录按时间排列，让过去的自己重新开口。") {
+    SectionTitle("2026 · 八月")
+    thoughts.forEach { thought -> Row(Modifier.padding(bottom = 14.dp)) { Box(Modifier.padding(top = 4.dp).size(13.dp).background(Gold, CircleShape)); Column(Modifier.padding(start = 12.dp)) { Text(thought.content, color = Ink, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp); Text("${thought.date} · ${thought.source} · ${thought.mood}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) } } }
+}
+
+@Composable private fun AiScreen() = Page("从过去的自己里找答案", "AI 思想助手", "只发送回答所需的片段，云端不保存个人思想正文。") {
+    OutlinedTextField("过去有哪些让我雀跃的时刻？", {}, Modifier.fillMaxWidth().padding(top = 18.dp), readOnly = true, shape = RoundedCornerShape(17.dp))
+    Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) { Column(Modifier.padding(16.dp)) { Text("我找到了 3 段相关记忆", fontWeight = FontWeight.Bold); Text("“那天在海边，我感到从未有过的雀跃。不是因为发生了大事，而是我突然感觉自己很自由。”", fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 10.dp)); Text("来自 2026 年 8 月 12 日的记录。", color = Muted, fontSize = 12.sp) } }
+}
+
+@Composable private fun SettingsScreen() = Page("数据与偏好", "设置", "你的思想资产由你掌控。") {
+    SectionTitle("本地优先")
+    ThoughtCard("思想正文、附件和检索索引保存在手机中。", "隐私设计", "AI 请求前确认 · 本地密钥保护")
+}
+
+@Composable private fun SectionTitle(text: String) { Text(text, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 10.dp)) }
+
+@Composable private fun ThoughtCard(content: String, meta: String, tags: String) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) { Column(Modifier.padding(16.dp)) { Text(meta, color = Gold, fontSize = 11.sp); Text(content, color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 8.dp)); Text(tags, color = Muted, fontSize = 12.sp) } }
+}
