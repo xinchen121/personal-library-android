@@ -117,8 +117,8 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.thoughts) }
-            composable("ai") { AiScreen() }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
+            composable("ai") { AiScreen(state.analysisChunkCount, state.analysisResults, viewModel::searchLocalAnalysis) }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.analysisChunkCount, state.isIndexing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead, viewModel::rebuildAnalysisIndex) }
         }
     }
 }
@@ -254,12 +254,25 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
     thoughts.forEach { thought -> Row(Modifier.padding(bottom = 14.dp)) { Box(Modifier.padding(top = 4.dp).size(13.dp).background(Gold, CircleShape)); Column(Modifier.padding(start = 12.dp)) { Text(thought.content, color = Ink, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp); Text("${thought.date} · ${thought.source} · ${thought.mood}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) } } }
 }
 
-@Composable private fun AiScreen() = Page("从过去的自己里找答案", "AI 思想助手", "只发送回答所需的片段，云端不保存个人思想正文。") {
-    OutlinedTextField("过去有哪些让我雀跃的时刻？", {}, Modifier.fillMaxWidth().padding(top = 18.dp), readOnly = true, shape = RoundedCornerShape(17.dp))
-    Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) { Column(Modifier.padding(16.dp)) { Text("我找到了 3 段相关记忆", fontWeight = FontWeight.Bold); Text("“那天在海边，我感到从未有过的雀跃。不是因为发生了大事，而是我突然感觉自己很自由。”", fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 10.dp)); Text("来自 2026 年 8 月 12 日的记录。", color = Muted, fontSize = 12.sp) } }
+@Composable private fun AiScreen(chunkCount: Int, results: List<AnalysisHit>, onSearch: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    Page("从过去的自己里找答案", "本地分析", "已准备 $chunkCount 个可追溯片段。当前先做原文检索，语义 Embedding 与 AI 归纳将在下一阶段接入。") {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入原文关键词，例如：自由、关系、成长") }, singleLine = true, shape = RoundedCornerShape(17.dp))
+        Button(onClick = { onSearch(query) }, enabled = query.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("检索我的阅读记录") }
+        if (results.isNotEmpty()) SectionTitle("找到 ${results.size} 条相关内容")
+        results.forEach { item ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "), color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(item.content, color = Ink, fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(if (item.sourceType == "reflection") "我的想法" else if (item.sourceType == "highlight") "微信读书划线" else "个人记录", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+    }
 }
 
-@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
+@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, chunkCount: Int, indexing: Boolean, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onRebuildIndex: () -> Unit) {
     var key by remember { mutableStateOf("") }
     Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
         SectionTitle("微信读书")
@@ -278,6 +291,14 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
         }
         SectionTitle("本地数据库")
         ThoughtCard("书籍、划线、个人想法和成长记录保存在 Room 数据库中。", "隐私设计", "API Key：Android Keystore 加密 · 正文：本地优先")
+        SectionTitle("本地分析索引")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("$chunkCount 个可检索片段", color = Ink, fontWeight = FontWeight.Bold)
+                Text("每个片段都保留书籍、章节和原始记录来源。Embedding 字段已经预留，但尚未伪装成语义检索。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 7.dp))
+                Button(onClick = onRebuildIndex, enabled = !indexing, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (indexing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("重新建立索引") }
+            }
+        }
     }
 }
 

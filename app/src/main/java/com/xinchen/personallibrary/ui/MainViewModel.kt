@@ -21,9 +21,11 @@ data class Thought(val id: Long, val content: String, val source: String, val mo
 data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0)
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
+data class AnalysisHit(val sourceType: String, val bookTitle: String, val chapterTitle: String, val content: String)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
+    val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -35,12 +37,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            combine(repository.books, repository.thoughts) { books, thoughts ->
+            combine(repository.books, repository.thoughts, repository.analysisChunkCount) { books, thoughts, count ->
                 val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount) }
                 val mappedThoughts = thoughts.map { Thought(it.id, it.content, it.source, it.mood, formatDate(it.createdAt)) }
-                mappedBooks to mappedThoughts
-            }.collect { (books, thoughts) -> _uiState.update { it.copy(books = books, thoughts = thoughts, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
+                Triple(mappedBooks, mappedThoughts, count)
+            }.collect { (books, thoughts, count) -> _uiState.update { it.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
         }
+        rebuildAnalysisIndex()
     }
 
     fun saveThought(content: String, source: String, mood: String) {
@@ -79,6 +82,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnectWeRead() { apiKeyStore.clear(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
+    fun rebuildAnalysisIndex() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isIndexing = true) }
+            runCatching { repository.rebuildAnalysisIndex() }
+                .onSuccess { count -> _uiState.update { it.copy(isIndexing = false, saveMessage = "本地分析索引已更新：$count 个片段") } }
+                .onFailure { error -> _uiState.update { it.copy(isIndexing = false, saveMessage = "索引失败：${error.message ?: "未知错误"}") } }
+        }
+    }
+
+    fun searchLocalAnalysis(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            val results = repository.searchAnalysis(query).map { AnalysisHit(it.sourceType, it.bookTitle, it.chapterTitle, it.content) }
+            _uiState.update { it.copy(analysisResults = results, saveMessage = if (results.isEmpty()) "没有找到包含“$query”的原文" else null) }
+        }
+    }
     private fun message(value: String) { _uiState.update { it.copy(saveMessage = value) } }
     private fun formatDate(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M 月 d 日"))
     private fun formatUnixDate(seconds: Long): String = if (seconds <= 0) "" else Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))

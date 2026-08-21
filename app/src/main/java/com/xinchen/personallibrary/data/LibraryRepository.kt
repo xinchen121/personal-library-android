@@ -14,13 +14,17 @@ import org.json.JSONObject
 data class SyncResult(val bookCount: Int, val highlightCount: Int, val reflectionCount: Int)
 
 class LibraryRepository(private val dao: LibraryDao, private val gateway: WeReadGateway) {
+    private val analysisIndexer = LocalAnalysisIndexer(dao)
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
+    val analysisChunkCount: Flow<Int> = dao.observeAnalysisChunkCount()
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))
-    suspend fun addThought(content: String, source: String, mood: String) = dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood))
+    suspend fun addThought(content: String, source: String, mood: String) { dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood)); analysisIndexer.rebuild() }
     suspend fun getHighlights(bookId: String): List<HighlightEntity> = dao.getHighlights(bookId)
     suspend fun getReflections(bookId: String): List<ReflectionEntity> = dao.getReflections(bookId)
+    suspend fun rebuildAnalysisIndex(): Int = analysisIndexer.rebuild()
+    suspend fun searchAnalysis(query: String) = dao.searchAnalysisChunks(query.trim())
 
     suspend fun testWeReadConnection(apiKey: String) {
         call(apiKey, "/user/notebooks", mapOf("count" to 1))
@@ -59,6 +63,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
             highlightTotal += highlights.size; reflectionTotal += reflections.size
         }
         dao.putSyncState(SyncStateEntity("weread_last_success", System.currentTimeMillis().toString()))
+        analysisIndexer.rebuild()
         return SyncResult(notebookItems.size, highlightTotal, reflectionTotal)
     }
 
