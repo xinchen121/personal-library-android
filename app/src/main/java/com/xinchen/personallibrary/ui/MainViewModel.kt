@@ -19,8 +19,11 @@ import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
 data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0)
+data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
+data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
+    val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -46,7 +49,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importBook(uri: String, title: String) { viewModelScope.launch { repository.addLocalBook(uri, title); message("《$title》已加入本地书架") } }
-    fun selectBook(book: Book) { _uiState.update { it.copy(selectedBook = book) } }
+    fun selectBook(book: Book) {
+        _uiState.update { it.copy(selectedBook = book, isLoadingBook = true, highlights = emptyList(), reflections = emptyList()) }
+        viewModelScope.launch {
+            val highlights = repository.getHighlights(book.id).map { Highlight(it.id, it.chapterTitle.ifBlank { "未分类章节" }, it.text, formatUnixDate(it.createdAt)) }
+            val reflections = repository.getReflections(book.id).map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt)) }
+            _uiState.update { current -> if (current.selectedBook?.id == book.id) current.copy(highlights = highlights, reflections = reflections, isLoadingBook = false) else current }
+        }
+    }
     fun consumeMessage() { _uiState.update { it.copy(saveMessage = null) } }
 
     fun connectAndTestWeRead(apiKey: String) {
@@ -71,4 +81,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectWeRead() { apiKeyStore.clear(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
     private fun message(value: String) { _uiState.update { it.copy(saveMessage = value) } }
     private fun formatDate(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M 月 d 日"))
+    private fun formatUnixDate(seconds: Long): String = if (seconds <= 0) "" else Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 }

@@ -15,6 +15,12 @@ interface LibraryDao {
     @Query("SELECT * FROM thoughts ORDER BY createdAt DESC")
     fun observeThoughts(): Flow<List<ThoughtEntity>>
 
+    @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY chapterUid, createdAt")
+    suspend fun getHighlights(bookId: String): List<HighlightEntity>
+
+    @Query("SELECT * FROM reflections WHERE bookId = :bookId ORDER BY createdAt")
+    suspend fun getReflections(bookId: String): List<ReflectionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBooks(items: List<BookEntity>)
 

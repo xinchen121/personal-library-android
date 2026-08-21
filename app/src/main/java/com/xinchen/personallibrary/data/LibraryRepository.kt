@@ -19,6 +19,8 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))
     suspend fun addThought(content: String, source: String, mood: String) = dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood))
+    suspend fun getHighlights(bookId: String): List<HighlightEntity> = dao.getHighlights(bookId)
+    suspend fun getReflections(bookId: String): List<ReflectionEntity> = dao.getReflections(bookId)
 
     suspend fun testWeReadConnection(apiKey: String) {
         call(apiKey, "/user/notebooks", mapOf("count" to 1))

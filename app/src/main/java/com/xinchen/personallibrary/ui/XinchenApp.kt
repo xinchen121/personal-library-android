@@ -114,7 +114,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
             composable("home") { HomeScreen(onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
-            composable("reader") { ReaderScreen(state.selectedBook) { navController.navigate("record") } }
+            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.thoughts) }
             composable("ai") { AiScreen() }
@@ -183,7 +183,8 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
                     Box(Modifier.width(58.dp).height(78.dp).background(Ink, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("书", color = Gold, fontFamily = FontFamily.Serif, fontSize = 24.sp) }
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(book.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text("本地导入 · 已阅读 ${(book.progress * 100).toInt()}%", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 9.dp))
+                        Text("${if (book.source == "weread") "微信读书" else "本地导入"} · 已阅读 ${(book.progress * 100).toInt()}%", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 5.dp))
+                        Text("${book.highlightCount} 条划线 · ${book.reflectionCount} 个想法", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 9.dp))
                         LinearProgressIndicator(progress = { book.progress }, modifier = Modifier.fillMaxWidth(), color = Gold, trackColor = Color(0xFFEFE9DC))
                     }
                 }
@@ -193,17 +194,45 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
 }
 
 @Composable
-private fun ReaderScreen(book: Book?, onWriteThought: () -> Unit) = Page(book?.title ?: "阅读器", "正在阅读 · 37%", "阅读数据只保存在本地。长按原文后可划线并记录联想。") {
-    Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.padding(horizontal = 22.dp, vertical = 24.dp)) {
-            Text("第六章 · 觉醒", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("他明白了：一个人必须亲自去经历世界，才能真正认识它。智慧无法被传授，但可以在生命里被发现。", color = Ink, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 18.dp))
-            Text("河水一直向前，也始终存在于此刻。过去与未来并不彼此隔绝，而是在人的理解中重新相遇。", color = Ink, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 18.dp))
+private fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, loading: Boolean, onWriteThought: () -> Unit) {
+    var tab by remember(book?.id) { mutableStateOf("划线") }
+    Page(book?.title ?: "书籍详情", book?.author?.ifBlank { "微信读书" } ?: "微信读书", "已阅读 ${((book?.progress ?: 0f) * 100).toInt()}% · ${book?.highlightCount ?: 0} 条划线 · ${book?.reflectionCount ?: 0} 个想法") {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf("划线" to highlights.size, "我的想法" to reflections.size).forEach { (name, count) ->
+                Text("$name $count", Modifier.weight(1f).clickable { tab = name }.background(if (tab == name) Ink else Color(0xFFEFE9DC), RoundedCornerShape(14.dp)).padding(vertical = 12.dp), color = if (tab == name) Color.White else Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            }
         }
+        if (loading) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) }
+        } else if (tab == "划线") {
+            if (highlights.isEmpty()) EmptyBookContent("这本书暂时没有可展示的划线")
+            highlights.forEach { item ->
+                Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("“${item.text}”", color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp, modifier = Modifier.padding(vertical = 9.dp))
+                        Text(item.date, color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        } else {
+            if (reflections.isEmpty()) EmptyBookContent("这本书暂时没有个人想法")
+            reflections.forEach { item ->
+                Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        item.highlightText?.takeIf { it.isNotBlank() }?.let { Text("原文：$it", color = Muted, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 9.dp)) }
+                        Text(item.content, color = Ink, fontSize = 16.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 9.dp))
+                        Text(item.date, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+        Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 记录新的联想") }
     }
-    Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 针对这段文字记录联想") }
-    Text("下一阶段接入目录、字体、夜间模式、划线、书签和真实内容解析。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 12.dp))
 }
+
+@Composable private fun EmptyBookContent(text: String) { Text(text, color = Muted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
