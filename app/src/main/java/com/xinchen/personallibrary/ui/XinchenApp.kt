@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -116,7 +118,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.thoughts) }
             composable("ai") { AiScreen() }
-            composable("settings") { SettingsScreen() }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
     }
 }
@@ -133,10 +135,10 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-private fun HomeScreen(onNavigate: (String) -> Unit) = Page("早上好，鑫辰", "xinchen · 思想图书馆", "把稍纵即逝的想法，慢慢养成你的精神花园。") {
+private fun HomeScreen(onNavigate: (String) -> Unit) = Page("早上好，新晨", "xinchen · 思想图书馆", "把稍纵即逝的想法，慢慢养成你的精神花园。") {
     Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("小辰今天很有精神", color = Color.White, fontWeight = FontWeight.Bold); Text("你已经连续记录 6 天。它从你的思考里获得成长。", color = Color(0xFFCBD5DF), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp)) }
+            Column(Modifier.weight(1f)) { Text("小晨今天很有精神", color = Color.White, fontWeight = FontWeight.Bold); Text("你已经连续记录 6 天。它从你的思考里获得成长。", color = Color(0xFFCBD5DF), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp)) }
             Pet()
         }
     }
@@ -228,9 +230,26 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
     Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) { Column(Modifier.padding(16.dp)) { Text("我找到了 3 段相关记忆", fontWeight = FontWeight.Bold); Text("“那天在海边，我感到从未有过的雀跃。不是因为发生了大事，而是我突然感觉自己很自由。”", fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 26.sp, modifier = Modifier.padding(vertical = 10.dp)); Text("来自 2026 年 8 月 12 日的记录。", color = Muted, fontSize = 12.sp) } }
 }
 
-@Composable private fun SettingsScreen() = Page("数据与偏好", "设置", "你的思想资产由你掌控。") {
-    SectionTitle("本地优先")
-    ThoughtCard("思想正文、附件和检索索引保存在手机中。", "隐私设计", "AI 请求前确认 · 本地密钥保护")
+@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
+    var key by remember { mutableStateOf("") }
+    Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
+        SectionTitle("微信读书")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(if (connected) "已连接" else "尚未连接", color = if (connected) Color(0xFF2E7D58) else Ink, fontWeight = FontWeight.Bold)
+                if (!connected) {
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth().padding(top = 12.dp), label = { Text("WEREAD API Key") }, placeholder = { Text("wrk-xxxxxxxx") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(15.dp))
+                    Button(onClick = { onConnect(key) }, enabled = key.startsWith("wrk-") && !syncing, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("连接并测试") }
+                } else {
+                    Text("现在可以同步有笔记的书籍、划线、想法和阅读进度。", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    Button(onClick = onSync, enabled = !syncing, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("立即同步微信读书") }
+                    Text("断开连接", color = Color(0xFF9B3F3F), fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp).clickable { onDisconnect() })
+                }
+            }
+        }
+        SectionTitle("本地数据库")
+        ThoughtCard("书籍、划线、个人想法和成长记录保存在 Room 数据库中。", "隐私设计", "API Key：Android Keystore 加密 · 正文：本地优先")
+    }
 }
 
 @Composable private fun SectionTitle(text: String) { Text(text, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 10.dp)) }
