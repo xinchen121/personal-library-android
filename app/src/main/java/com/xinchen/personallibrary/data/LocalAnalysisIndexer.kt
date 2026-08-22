@@ -24,7 +24,7 @@ class LocalAnalysisIndexer(private val dao: LibraryDao) {
                 }
             }
         }
-        dao.replaceAnalysisChunks(chunks)
+        dao.mergeAnalysisChunks(chunks)
         return chunks.size
     }
 

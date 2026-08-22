@@ -24,6 +24,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     suspend fun getHighlights(bookId: String): List<HighlightEntity> = dao.getHighlights(bookId)
     suspend fun getReflections(bookId: String): List<ReflectionEntity> = dao.getReflections(bookId)
     suspend fun rebuildAnalysisIndex(): Int = analysisIndexer.rebuild()
+    suspend fun ensureAnalysisIndex(): Int = if (dao.getAnalysisChunkCount() == 0) analysisIndexer.rebuild() else dao.getAnalysisChunkCount()
     suspend fun searchAnalysis(query: String) = dao.searchAnalysisChunks(query.trim())
 
     suspend fun testWeReadConnection(apiKey: String) {

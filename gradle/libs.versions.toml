@@ -12,6 +12,8 @@ kotlin = "2.2.10"
 composeBom = "2026.02.01"
 room = "2.8.4"
 retrofit = "3.0.0"
+localAgentsRag = "0.1.0"
+protobuf = "4.26.1"
 ksp = "2.3.9"
 
 [libraries]
@@ -36,6 +38,8 @@ androidx-room-runtime = { group = "androidx.room", name = "room-runtime", versio
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+local-agents-rag = { group = "com.google.ai.edge.localagents", name = "localagents-rag", version.ref = "localAgentsRag" }
+protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite", version.ref = "protobuf" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

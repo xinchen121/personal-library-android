@@ -4,10 +4,16 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xinchen.personallibrary.data.LibraryRepository
+import com.xinchen.personallibrary.data.EmbeddingRepository
+import com.xinchen.personallibrary.data.EmbeddingSettingsStore
+import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
+import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import com.xinchen.personallibrary.data.security.ApiKeyStore
 import java.time.Instant
+import android.net.Uri
+import java.io.File
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,18 +27,29 @@ data class Thought(val id: Long, val content: String, val source: String, val mo
 data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0)
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
-data class AnalysisHit(val sourceType: String, val bookTitle: String, val chapterTitle: String, val content: String)
+data class AnalysisHit(val sourceType: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
+    val embeddedChunkCount: Int = 0, val workerUrl: String = "", val isEmbedding: Boolean = false,
+    val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = LibraryRepository(AppDatabase.get(application).libraryDao(), WeReadGateway.create())
+    private val dao = AppDatabase.get(application).libraryDao()
+    private val repository = LibraryRepository(dao, WeReadGateway.create())
+    private val embeddingRepository = EmbeddingRepository(dao, EmbeddingGateway.create())
+    private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
+    private val embeddingSettings = EmbeddingSettingsStore(application)
     private val apiKeyStore = ApiKeyStore(application)
-    private val _uiState = MutableStateFlow(MainUiState(hasWeReadKey = apiKeyStore.getWeReadKey() != null))
+    private val _uiState = MutableStateFlow(MainUiState(
+        hasWeReadKey = apiKeyStore.getWeReadKey() != null,
+        workerUrl = embeddingSettings.getWorkerUrl(),
+        hasLocalEmbeddingModel = File(embeddingSettings.getModelPath()).isFile,
+        hasLocalTokenizer = File(embeddingSettings.getTokenizerPath()).isFile,
+    ))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
@@ -43,7 +60,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Triple(mappedBooks, mappedThoughts, count)
             }.collect { (books, thoughts, count) -> _uiState.update { it.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
         }
-        rebuildAnalysisIndex()
+        viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
+        viewModelScope.launch {
+            runCatching { repository.ensureAnalysisIndex() }
+                .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
+        }
+        if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
     }
 
     fun saveThought(content: String, source: String, mood: String) {
@@ -76,7 +98,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true) }
             runCatching { repository.syncWeRead(key) }
-                .onSuccess { result -> _uiState.update { it.copy(isSyncing = false, saveMessage = "同步完成：${result.bookCount} 本书、${result.highlightCount} 条划线、${result.reflectionCount} 个想法") } }
+                .onSuccess { result ->
+                    val canEmbedLocally = File(embeddingSettings.getModelPath()).isFile &&
+                        File(embeddingSettings.getTokenizerPath()).isFile
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            saveMessage = "同步完成：${result.bookCount} 本书、${result.highlightCount} 条划线、${result.reflectionCount} 个想法",
+                        )
+                    }
+                    if (canEmbedLocally && !_uiState.value.isEmbedding) generateEmbeddings()
+                }
                 .onFailure { error -> _uiState.update { it.copy(isSyncing = false, saveMessage = "同步失败：${error.message ?: "未知错误"}") } }
         }
     }
@@ -97,6 +129,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val results = repository.searchAnalysis(query).map { AnalysisHit(it.sourceType, it.bookTitle, it.chapterTitle, it.content) }
             _uiState.update { it.copy(analysisResults = results, saveMessage = if (results.isEmpty()) "没有找到包含“$query”的原文" else null) }
         }
+    }
+
+    fun saveWorkerUrl(url: String) {
+        embeddingSettings.saveWorkerUrl(url)
+        _uiState.update { it.copy(workerUrl = embeddingSettings.getWorkerUrl(), saveMessage = "Embedding 服务地址已保存") }
+    }
+
+    fun generateEmbeddings(showResult: Boolean = false) {
+        val modelPath = embeddingSettings.getModelPath()
+        val tokenizerPath = embeddingSettings.getTokenizerPath()
+        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先导入本地模型和分词器")
+        viewModelScope.launch {
+            _uiState.update { it.copy(isEmbedding = true) }
+            runCatching {
+                localEmbeddingRepository.embedAll(modelPath, tokenizerPath) { totalCompleted ->
+                    _uiState.update { state -> state.copy(embeddedChunkCount = totalCompleted) }
+                }
+            }.onSuccess {
+                _uiState.update { it.copy(isEmbedding = false, saveMessage = if (showResult) "本地检索数据已更新" else it.saveMessage) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(isEmbedding = false, saveMessage = if (showResult) "本地检索数据更新暂停：${error.message ?: "未知错误"}" else it.saveMessage) }
+            }
+        }
+    }
+
+    fun semanticSearch(query: String) {
+        if (query.isBlank()) return
+        val state = _uiState.value
+        val modelPath = embeddingSettings.getModelPath()
+        val tokenizerPath = embeddingSettings.getTokenizerPath()
+        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先在设置中导入本地 Embedding 模型")
+        if (state.embeddedChunkCount == 0) return message("请先在设置中生成片段向量")
+        viewModelScope.launch {
+            runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query) }
+                .onSuccess { results ->
+                    _uiState.update { it.copy(analysisResults = results.map { hit -> AnalysisHit(hit.chunk.sourceType, hit.chunk.bookTitle, hit.chunk.chapterTitle, hit.chunk.content, hit.score) }, saveMessage = if (results.isEmpty()) "没有找到相关内容" else null) }
+                }
+                .onFailure { error -> message("语义检索失败：${error.message ?: "未知错误"}") }
+        }
+    }
+
+    fun importEmbeddingModel(uri: Uri) = importPrivateFile(uri, "embeddinggemma.tflite") { path ->
+        embeddingSettings.saveModelPath(path)
+        _uiState.update { it.copy(hasLocalEmbeddingModel = true, saveMessage = "本地 Embedding 模型已导入") }
+    }
+
+    fun importEmbeddingTokenizer(uri: Uri) = importPrivateFile(uri, "sentencepiece.model") { path ->
+        embeddingSettings.saveTokenizerPath(path)
+        _uiState.update { it.copy(hasLocalTokenizer = true, saveMessage = "本地分词器已导入") }
+    }
+
+    private fun importPrivateFile(uri: Uri, fileName: String, onSaved: (String) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val directory = File(getApplication<Application>().filesDir, "embedding").apply { mkdirs() }
+                val destination = File(directory, fileName)
+                getApplication<Application>().contentResolver.openInputStream(uri).use { input ->
+                    requireNotNull(input) { "无法读取所选文件" }
+                    destination.outputStream().use(input::copyTo)
+                }
+                require(destination.length() > 0) { "所选文件为空" }
+                destination.absolutePath
+            }.onSuccess(onSaved).onFailure { error -> message("导入失败：${error.message ?: "未知错误"}") }
+        }
+    }
+
+    override fun onCleared() {
+        localEmbeddingRepository.close()
+        super.onCleared()
     }
     private fun message(value: String) { _uiState.update { it.copy(saveMessage = value) } }
     private fun formatDate(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M 月 d 日"))
