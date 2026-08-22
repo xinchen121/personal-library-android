@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class], version = 5, exportSchema = true)
+@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class], version = 6, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -59,6 +59,20 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `profile_evidence` (`profileClaimId` TEXT NOT NULL, `evidenceChunkId` INTEGER NOT NULL, PRIMARY KEY(`profileClaimId`, `evidenceChunkId`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_profile_evidence_evidenceChunkId` ON `profile_evidence` (`evidenceChunkId`)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `profile_source_state` (`evidenceChunkId` INTEGER NOT NULL, `contentHash` TEXT NOT NULL, `processedAt` INTEGER NOT NULL, PRIMARY KEY(`evidenceChunkId`))")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_periods` (`id` TEXT NOT NULL, `startAt` INTEGER NOT NULL, `endAt` INTEGER NOT NULL, `title` TEXT NOT NULL, `dominantState` TEXT NOT NULL, `summary` TEXT NOT NULL, `confidence` REAL NOT NULL, `topics` TEXT NOT NULL, `generatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_periods_startAt` ON `timeline_periods` (`startAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_periods_endAt` ON `timeline_periods` (`endAt`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_findings` (`id` TEXT NOT NULL, `periodId` TEXT NOT NULL, `topic` TEXT NOT NULL, `layer` TEXT NOT NULL, `content` TEXT NOT NULL, `status` TEXT NOT NULL, `confidence` REAL NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_findings_periodId` ON `timeline_findings` (`periodId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_findings_layer` ON `timeline_findings` (`layer`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_findings_topic` ON `timeline_findings` (`topic`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_evidence` (`findingId` TEXT NOT NULL, `evidenceChunkId` INTEGER NOT NULL, PRIMARY KEY(`findingId`, `evidenceChunkId`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_evidence_evidenceChunkId` ON `timeline_evidence` (`evidenceChunkId`)")
             }
         }
     }

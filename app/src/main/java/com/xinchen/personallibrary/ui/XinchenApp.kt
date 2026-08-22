@@ -61,6 +61,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.xinchen.personallibrary.data.TimelinePeriod
 
 private val Ink = Color(0xFF20364F)
 private val Cream = Color(0xFFFBF8F1)
@@ -117,7 +118,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
-            composable("timeline") { TimelineScreen(state.thoughts) }
+            composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
             composable("ai") { AiScreen(state.embeddedChunkCount, state.analysisResults, state.aiAnswer, state.answerUncertainty, state.isAnswering, viewModel::semanticSearch) }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
@@ -251,7 +252,7 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
 }
 
 @Composable
-private fun TimelineScreen(thoughts: List<Thought>) {
+private fun TimelineScreen(periods: List<TimelinePeriod>, loading: Boolean, onRefresh: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf("总览") }
     var selectedTopicsText by rememberSaveable { mutableStateOf("自我成长") }
     var showAnalysis by rememberSaveable { mutableStateOf(false) }
@@ -277,7 +278,7 @@ private fun TimelineScreen(thoughts: List<Thought>) {
         }
 
         if (mode == "总览") {
-            TimelineOverview(thoughts)
+            TimelineOverview(periods, loading, onRefresh)
         } else {
             SectionTitle("选择要理解的主题")
             topics.chunked(3).forEach { row ->
@@ -306,14 +307,14 @@ private fun TimelineScreen(thoughts: List<Thought>) {
                 colors = ButtonDefaults.buttonColors(containerColor = Ink),
             ) { Text("分析这些主题的变化", modifier = Modifier.padding(vertical = 4.dp)) }
 
-            if (showAnalysis) TopicTimelineAnalysis(selectedTopics, thoughts)
+            if (showAnalysis) TopicTimelineAnalysis(selectedTopics, periods)
             else Text("分析结果会按时间阶段展开，并明确区分原始证据与 AI 推理。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
         }
     }
 }
 
 @Composable
-private fun TimelineOverview(thoughts: List<Thought>) {
+private fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, onRefresh: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(18.dp)) {
             Text("你的精神成长概览", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -322,20 +323,27 @@ private fun TimelineOverview(thoughts: List<Thought>) {
         }
     }
     SectionTitle("成长阶段")
-    if (thoughts.isEmpty()) {
+    if (loading && periods.isEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) }
+        Text("正在根据本地证据生成思想阶段…", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    } else if (periods.isEmpty()) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(18.dp)) {
                 Text("还没有形成时间阶段", color = Ink, fontWeight = FontWeight.Bold)
                 Text("继续记录想法或同步微信读书。积累跨时间的数据后，AI 会在这里概括主要精神面貌。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 7.dp))
             }
         }
+        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("生成我的思想时间轴") }
     } else {
-        val groups = thoughts.chunked((thoughts.size.coerceAtLeast(1) + 2) / 3)
-        groups.take(3).forEachIndexed { index, items ->
-            val mood = items.groupingBy { it.mood.ifBlank { "思考" } }.eachCount().maxByOrNull { it.value }?.key ?: "思考"
-            val title = listOf("开始留意内心", "重新整理方向", "形成更清晰的自我理解").getOrElse(index) { "持续变化" }
-            OverviewPeriodCard(items.firstOrNull()?.date.orEmpty(), title, "这一阶段以“$mood”为主要线索，留下了 ${items.size} 条可追溯记录。", index == groups.take(3).lastIndex)
+        periods.forEachIndexed { index, period ->
+            OverviewPeriodCard(
+                if (period.startDate == period.endDate) period.startDate else "${period.startDate} — ${period.endDate}",
+                period.title,
+                "${period.dominantState}。${period.summary}",
+                index == periods.lastIndex,
+            )
         }
+        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("重新分析时间轴") }
     }
 }
 
@@ -358,21 +366,31 @@ private fun OverviewPeriodCard(date: String, title: String, summary: String, cur
 }
 
 @Composable
-private fun TopicTimelineAnalysis(selectedTopics: Set<String>, thoughts: List<Thought>) {
+private fun TopicTimelineAnalysis(selectedTopics: Set<String>, periods: List<TimelinePeriod>) {
     SectionTitle(selectedTopics.joinToString(" × ") + " · 阶段分析")
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) {
-        Column(Modifier.padding(17.dp)) {
-            Text("主要精神状态", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text("在探索与整理之间来回移动", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 7.dp))
-            Text("这是专题页面的界面预览。接入时间轴分析接口后，这段判断将由 DeepSeek 根据所选主题和时间证据动态生成。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+    val matched = periods.filter { period -> period.topics.any { it in selectedTopics } || period.findings.any { it.topic in selectedTopics } }
+    if (matched.isEmpty()) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Text("当前时间轴中还没有足够证据支持这些主题。你可以选择其他主题，或在同步新记录后重新生成。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(17.dp))
         }
+        return
     }
-    val evidence = thoughts.firstOrNull()
-    SectionTitle("分析依据")
-    LayerCard("证据层", "原始记录，不经过 AI 改写", evidence?.content ?: "等待更多与所选主题相关的原始记录", evidence?.let { "${it.date} · ${it.source}" } ?: "暂无匹配证据", Color(0xFF5D7692))
-    LayerCard("事实层", "可核验的时间、行为与来源", evidence?.let { "你在 ${it.date} 留下了一条与“${selectedTopics.first()}”可能相关的记录。" } ?: "暂未形成可核验事实", "由 Room 中的原始记录生成", Color(0xFF2E7D58))
-    LayerCard("观点层", "你明确表达过的判断或感受", evidence?.content ?: "暂未识别到明确观点", "只收录用户表达，不把书中原文当成你的立场", Gold)
-    LayerCard("AI 推理层", "DeepSeek 基于前三层提出的解释", "可能正尝试把零散体验整理成更稳定的自我理解。", "待确认 · AI 推理不是事实", Color(0xFF8C5AA6))
+    matched.forEach { period ->
+        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) {
+            Column(Modifier.padding(17.dp)) {
+                Text("${period.startDate} — ${period.endDate}", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(period.dominantState, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 7.dp))
+                Text(period.summary, color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("可信度 ${(period.confidence * 100).toInt()}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+            }
+        }
+        val findings = period.findings.filter { it.topic in selectedTopics || it.topic == "其他" }
+        val evidence = findings.flatMap { it.evidence }.distinctBy { it.id }
+        evidence.take(4).forEach { item -> LayerCard("证据层", "原始记录，不经过 AI 改写", item.content, listOf(item.date, item.source).filter(String::isNotBlank).joinToString(" · "), Color(0xFF5D7692)) }
+        findings.filter { it.layer == "FACT" }.forEach { LayerCard("事实层", "可核验的时间、行为与来源", it.content, "已确认 · 可信度 ${(it.confidence * 100).toInt()}%", Color(0xFF2E7D58)) }
+        findings.filter { it.layer == "OPINION" }.forEach { LayerCard("观点层", "你明确表达过的判断或感受", it.content, "已确认 · 只收录用户表达", Gold) }
+        findings.filter { it.layer == "INFERENCE" }.forEach { LayerCard("AI 推理层", "DeepSeek 基于前三层提出的解释", it.content, "待确认 · 可信度 ${(it.confidence * 100).toInt()}% · AI 推理不是事实", Color(0xFF8C5AA6)) }
+    }
 }
 
 @Composable

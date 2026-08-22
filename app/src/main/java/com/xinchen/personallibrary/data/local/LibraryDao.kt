@@ -75,6 +75,46 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markProfileSources(items: List<ProfileSourceStateEntity>)
 
+    @Query("SELECT * FROM timeline_periods ORDER BY startAt")
+    fun observeTimelinePeriods(): Flow<List<TimelinePeriodEntity>>
+
+    @Query("SELECT * FROM timeline_findings")
+    fun observeTimelineFindings(): Flow<List<TimelineFindingEntity>>
+
+    @Query("SELECT t.findingId, e.id AS evidenceChunkId, e.content, e.bookTitle, e.chapterTitle, e.createdAt FROM timeline_evidence t JOIN evidence_chunks e ON e.id = t.evidenceChunkId")
+    fun observeTimelineEvidence(): Flow<List<TimelineEvidenceView>>
+
+    @Query("SELECT COUNT(*) FROM timeline_periods")
+    suspend fun getTimelinePeriodCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelinePeriods(items: List<TimelinePeriodEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelineFindings(items: List<TimelineFindingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelineEvidence(items: List<TimelineEvidenceEntity>)
+
+    @Query("DELETE FROM timeline_evidence")
+    suspend fun clearTimelineEvidence()
+
+    @Query("DELETE FROM timeline_findings")
+    suspend fun clearTimelineFindings()
+
+    @Query("DELETE FROM timeline_periods")
+    suspend fun clearTimelinePeriods()
+
+    @Transaction
+    suspend fun replaceTimeline(periods: List<TimelinePeriodEntity>, findings: List<TimelineFindingEntity>, evidence: List<TimelineEvidenceEntity>) {
+        clearTimelineEvidence()
+        clearTimelineFindings()
+        clearTimelinePeriods()
+        if (periods.isNotEmpty()) insertTimelinePeriods(periods)
+        if (findings.isNotEmpty()) insertTimelineFindings(findings)
+        if (evidence.isNotEmpty()) insertTimelineEvidence(evidence)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvidenceChunk(item: EvidenceChunkEntity): Long
 

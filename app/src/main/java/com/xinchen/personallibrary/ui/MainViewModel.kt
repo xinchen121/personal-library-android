@@ -8,6 +8,8 @@ import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
+import com.xinchen.personallibrary.data.TimelinePeriod
+import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
@@ -39,6 +41,7 @@ data class MainUiState(
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
     val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false,
+    val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -48,6 +51,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val embeddingRepository = EmbeddingRepository(dao, EmbeddingGateway.create())
     private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
     private val profileRepository = ProfileRepository(dao, AiGateway.create())
+    private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val apiKeyStore = ApiKeyStore(application)
     private val _uiState = MutableStateFlow(MainUiState(
@@ -67,11 +71,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.collect { (books, thoughts, count) -> _uiState.update { it.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
         }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
+        viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
         viewModelScope.launch {
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
             if (embeddingSettings.getWorkerUrl().isNotBlank()) runCatching { profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization()) }
                 .onFailure { Log.e("XinchenProfile", "Profile bootstrap failed", it) }
+            if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = false, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
         }
     }
@@ -124,6 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (canEmbedLocally) generateEmbeddings()
                     } else launch {
                         runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization()) }
+                        generateTimeline(force = true, notify = false)
                         if (canEmbedLocally) generateEmbeddings()
                     }
                 }
@@ -202,6 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), answer.answer, now)
                                 launch {
                                     runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization()) }
+                                    generateTimeline(force = true, notify = false)
                                     generateEmbeddings()
                                 }
                             }
@@ -209,6 +217,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure { error -> _uiState.update { it.copy(isAnswering = false, saveMessage = "语义检索失败：${error.message ?: "未知错误"}") } }
+        }
+    }
+
+    fun refreshTimeline() = generateTimeline(force = true, notify = true)
+
+    private fun generateTimeline(force: Boolean, notify: Boolean) {
+        val workerUrl = embeddingSettings.getWorkerUrl()
+        if (workerUrl.isBlank() || _uiState.value.isTimelineLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTimelineLoading = true) }
+            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), force) }
+                .onSuccess { count ->
+                    _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
+                }
+                .onFailure { error ->
+                    Log.e("XinchenTimeline", "Timeline generation failed", error)
+                    _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "时间轴生成失败：${error.message ?: "未知错误"}" else it.saveMessage) }
+                }
         }
     }
 

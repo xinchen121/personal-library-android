@@ -166,6 +166,42 @@ data class ProfileEvidenceEntity(val profileClaimId: String, val evidenceChunkId
 @Entity(tableName = "profile_source_state")
 data class ProfileSourceStateEntity(@PrimaryKey val evidenceChunkId: Long, val contentHash: String, val processedAt: Long = System.currentTimeMillis())
 
+@Entity(tableName = "timeline_periods", indices = [Index("startAt"), Index("endAt")])
+data class TimelinePeriodEntity(
+    @PrimaryKey val id: String,
+    val startAt: Long,
+    val endAt: Long,
+    val title: String,
+    val dominantState: String,
+    val summary: String,
+    val confidence: Float,
+    val topics: String,
+    val generatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "timeline_findings", indices = [Index("periodId"), Index("layer"), Index("topic")])
+data class TimelineFindingEntity(
+    @PrimaryKey val id: String,
+    val periodId: String,
+    val topic: String,
+    val layer: String,
+    val content: String,
+    val status: String,
+    val confidence: Float,
+)
+
+@Entity(tableName = "timeline_evidence", primaryKeys = ["findingId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
+data class TimelineEvidenceEntity(val findingId: String, val evidenceChunkId: Long)
+
+data class TimelineEvidenceView(
+    val findingId: String,
+    val evidenceChunkId: Long,
+    val content: String,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val createdAt: Long,
+)
+
 data class EmbeddingTarget(
     val ownerType: String,
     val ownerId: String,
