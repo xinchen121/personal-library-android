@@ -34,6 +34,8 @@ data class Book(val id: String, val title: String, val uri: String, val progress
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
+data class ChatMessage(val id: String, val role: String, val content: String, val date: String)
+data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
@@ -41,6 +43,10 @@ data class MainUiState(
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
     val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false,
+    val aiError: String? = null,
+    val chatMessages: List<ChatMessage> = emptyList(), val pendingUserMessage: String? = null,
+    val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(),
+    val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
@@ -72,6 +78,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
+        viewModelScope.launch {
+            repository.mainConversation.collect { messages ->
+                _uiState.update { state -> state.copy(chatMessages = messages.map { ChatMessage(it.id, it.role, it.content, formatDateTime(it.createdAt)) }) }
+            }
+        }
         viewModelScope.launch {
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
@@ -195,16 +206,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先在设置中导入本地 Embedding 模型")
         if (state.embeddedChunkCount == 0) return message("请先在设置中生成片段向量")
         viewModelScope.launch {
-            _uiState.update { it.copy(isAnswering = true, aiAnswer = null) }
+            _uiState.update { it.copy(isAnswering = true, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList()) }
             runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, 50) }
                 .onSuccess { results ->
+                    val evidenceIds = results.filter { it.ownerType != "PROFILE" }.take(30).mapTo(hashSetOf()) { it.ownerType to it.ownerId }
+                    val profileIds = results.filter { it.ownerType == "PROFILE" }.take(20).mapTo(hashSetOf()) { it.ownerType to it.ownerId }
+                    val sentIds = evidenceIds + profileIds
+                    _uiState.update { current ->
+                        current.copy(
+                            retrievalTrace = results.map { hit -> RetrievalTrace(hit.ownerType, hit.ownerId, hit.layer, hit.status, listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · "), hit.content, hit.score, (hit.ownerType to hit.ownerId) in sentIds) },
+                            sentEvidenceCount = evidenceIds.size,
+                            sentProfileCount = profileIds.size,
+                            sentRecentMessageCount = current.chatMessages.takeLast(12).size,
+                        )
+                    }
                     val workerUrl = embeddingSettings.getWorkerUrl()
                     if (workerUrl.isBlank()) {
-                        _uiState.update { it.copy(isAnswering = false, analysisResults = results.take(20).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (results.isEmpty()) "没有找到相关内容" else null) }
+                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, analysisResults = results.take(20).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (results.isEmpty()) "没有找到相关内容" else null) }
                     } else {
                         runCatching { profileRepository.answer(workerUrl, query, results, workerAuthorization()) }
                             .onSuccess { answer ->
-                                _uiState.update { it.copy(isAnswering = false, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty, analysisResults = results.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
+                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty, analysisResults = results.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
                                 val now = System.currentTimeMillis()
                                 repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), answer.answer, now)
                                 launch {
@@ -213,10 +235,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     generateEmbeddings()
                                 }
                             }
-                            .onFailure { error -> _uiState.update { it.copy(isAnswering = false, saveMessage = "AI回答失败：${error.message ?: "未知错误"}") } }
+                            .onFailure { error ->
+                                Log.e("XinchenAi", "DeepSeek answer failed", error)
+                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "AI回答失败：${error.message ?: "未知错误"}") }
+                            }
                     }
                 }
-                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, saveMessage = "语义检索失败：${error.message ?: "未知错误"}") } }
+                .onFailure { error ->
+                    Log.e("XinchenAi", "Local semantic retrieval failed", error)
+                    _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
+                }
         }
     }
 
@@ -269,5 +297,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private fun message(value: String) { _uiState.update { it.copy(saveMessage = value) } }
     private fun formatDate(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M 月 d 日"))
+    private fun formatDateTime(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
     private fun formatUnixDate(seconds: Long): String = if (seconds <= 0) "" else Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 }

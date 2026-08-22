@@ -20,6 +20,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
     val analysisChunkCount: Flow<Int> = dao.observeEvidenceChunkCount()
+    val mainConversation: Flow<List<ConversationMessageEntity>> = dao.observeConversationMessages("main")
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))
     suspend fun addThought(content: String, source: String, mood: String) { dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood)); analysisIndexer.rebuild() }

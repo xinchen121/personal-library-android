@@ -48,6 +48,9 @@ interface LibraryDao {
     @Query("SELECT * FROM conversation_messages ORDER BY createdAt DESC LIMIT :limit")
     suspend fun getRecentConversationMessages(limit: Int): List<ConversationMessageEntity>
 
+    @Query("SELECT * FROM conversation_messages WHERE conversationId = :conversationId ORDER BY createdAt")
+    fun observeConversationMessages(conversationId: String): Flow<List<ConversationMessageEntity>>
+
     @Query("SELECT * FROM evidence_chunks")
     suspend fun getAllEvidenceChunks(): List<EvidenceChunkEntity>
 

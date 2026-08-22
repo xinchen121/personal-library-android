@@ -98,7 +98,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             NavigationBar(containerColor = Color.White) {
                 destinations.forEach { destination ->
                     NavigationBarItem(
-                        selected = currentRoute == destination.route,
+                        selected = currentRoute == destination.route || (destination.route == "ai" && currentRoute == "ai_retrieval"),
                         onClick = {
                             navController.navigate(destination.route) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -119,7 +119,8 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.analysisResults, state.aiAnswer, state.answerUncertainty, state.isAnswering, viewModel::semanticSearch) }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), viewModel::semanticSearch) { navController.navigate("ai_retrieval") } }
+            composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
     }
@@ -408,33 +409,88 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, results: List<AnalysisHit>, answer: String?, uncertainty: String?, answering: Boolean, onSearch: (String) -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, onSearch: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    Page("从过去的自己里找答案", "AI 阅读助手", "结合你的原始记录、长期画像和近期对话回答，并保留证据来源。") {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("例如：什么事情曾让我感到快乐？") }, singleLine = true, shape = RoundedCornerShape(17.dp))
-        Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (answering) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("根据我的记录回答") }
-        answer?.let {
-            Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Page("和 DeepSeek 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
+        if (messages.isEmpty() && pendingMessage == null) {
+            Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(17.dp)) {
-                    Text("AI 回答", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(it, color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
-                    uncertainty?.let { level -> Text("不确定性：" + when (level) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)) }
+                    Text("可以连续追问", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("例如：我最近关注的主题发生了什么变化？", color = Ink, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 7.dp))
                 }
             }
         }
-        if (results.isNotEmpty()) SectionTitle("找到 ${results.size} 条相关内容")
-        results.forEach { item ->
-            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "), color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(item.content, color = Ink, fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 8.dp))
-                    Text(when (item.layer) { "FACT" -> "事实层 · 书中陈述"; "OPINION" -> "观点层 · 已确认"; "INFERENCE" -> if (item.status == "PENDING") "推理层 · AI待确认" else "推理层"; else -> "原始证据" }, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-                    item.score?.let { Text("相似度 ${(it * 100).toInt()}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp)) }
+        messages.takeLast(20).forEach { ChatBubble(it.role, it.content, it.date) }
+        pendingMessage?.let { ChatBubble("USER", it, "正在发送") }
+        if (answering) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Gold)
+                Text("正在本地检索并等待 DeepSeek…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
+            }
+        }
+        if (!answering && answer != null && messages.lastOrNull()?.content != answer) ChatBubble("ASSISTANT", answer, uncertaintyLabel(uncertainty))
+        error?.let {
+            Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE9E7))) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("本次回答没有完成", color = Color(0xFF9B3F3F), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(it, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp))
                 }
+            }
+        }
+        if (hasTrace) Text("查看本次检索与发送内容  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
+        Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送给 DeepSeek") }
+    }
+}
+
+@Composable
+private fun ChatBubble(role: String, content: String, meta: String) {
+    val user = role == "USER"
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+        Card(Modifier.fillMaxWidth(0.86f), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (user) Ink else Color.White)) {
+            Column(Modifier.padding(14.dp)) {
+                Text(if (user) "你" else "DeepSeek", color = if (user) Gold else Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(content, color = if (user) Color.White else Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 5.dp))
+                Text(meta, color = if (user) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
             }
         }
     }
 }
+
+@Composable
+private fun RetrievalTraceScreen(query: String, trace: List<RetrievalTrace>, evidenceCount: Int, profileCount: Int, messageCount: Int, onBack: () -> Unit) = Page("本次检索是怎样工作的", "检索过程", "这个页面只展示本次问题的本地召回与实际发送内容，不会发起新的 AI 请求。") {
+    Text("← 返回对话", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onBack() })
+    Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+        Column(Modifier.padding(17.dp)) {
+            Text("用户问题", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(query.ifBlank { "尚未进行检索" }, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
+            Text("发送给 DeepSeek：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+        }
+    }
+    SectionTitle("本地语义召回 · ${trace.size} 条候选")
+    trace.forEachIndexed { index, item ->
+        Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (item.sentToAi) Color.White else Color(0xFFF1EFEA))) {
+            Column(Modifier.padding(15.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("#${index + 1}  ${retrievalLayer(item)}", color = if (item.sentToAi) Gold else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(if (item.sentToAi) "已发送" else "仅候选", color = if (item.sentToAi) Color(0xFF2E7D58) else Muted, fontSize = 11.sp)
+                }
+                Text(item.content, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
+                if (item.source.isNotBlank()) Text(item.source, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                LinearProgressIndicator(progress = { item.score.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), color = if (item.sentToAi) Gold else Color(0xFFBBC2C8), trackColor = Color(0xFFE9E5DC))
+                Text("余弦相似度 ${(item.score * 100).toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType) {
+    "PROFILE" -> "长期画像"
+    "EVIDENCE" -> "原始证据"
+    else -> when (item.layer) { "FACT" -> "事实层"; "OPINION" -> "观点层"; "INFERENCE" -> "推理层"; else -> item.layer }
+}
+
+private fun uncertaintyLabel(value: String?): String = "不确定性：" + when (value) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }
 
 @Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
     var key by remember { mutableStateOf("") }
