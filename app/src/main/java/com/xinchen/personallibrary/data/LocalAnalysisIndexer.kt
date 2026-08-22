@@ -1,47 +1,147 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.AnalysisChunkEntity
+import com.xinchen.personallibrary.data.local.CognitiveEvidenceEntity
+import com.xinchen.personallibrary.data.local.CognitiveRecordEntity
+import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
+import java.security.MessageDigest
 
 class LocalAnalysisIndexer(private val dao: LibraryDao) {
+    companion object {
+        const val CHUNK_VERSION = "evidence-v2-160-overlap40"
+        private const val MAX_LENGTH = 160
+        private const val OVERLAP = 40
+    }
+
+    private data class Draft(
+        val evidence: EvidenceChunkEntity,
+        val layer: String,
+        val authorType: String,
+        val cognitiveContent: String,
+    )
+
     suspend fun rebuild(): Int {
         val books = dao.getAllBooks().associateBy { it.id }
-        val chunks = buildList {
+        val drafts = buildList {
             dao.getAllHighlights().forEach { item ->
                 split(item.text).forEachIndexed { index, text ->
-                    add(AnalysisChunkEntity(sourceType = "highlight", sourceId = "${item.id}:$index", bookId = item.bookId, bookTitle = books[item.bookId]?.title.orEmpty(), chapterTitle = item.chapterTitle, content = text, normalizedContent = normalize(text), createdAt = item.createdAt))
+                    val bookTitle = books[item.bookId]?.title.orEmpty()
+                    val evidence = evidence("highlight", "${item.id}:$index", item.bookId, bookTitle, item.chapterTitle, text, item.createdAt)
+                    add(Draft(evidence, "FACT", "IMPORTED", listOf(bookTitle.takeIf(String::isNotBlank)?.let { "《$it》中写道" }, text).filterNotNull().joinToString("：")))
                 }
             }
             dao.getAllReflections().forEach { item ->
-                val combined = listOfNotNull(item.highlightText?.takeIf(String::isNotBlank)?.let { "原文：$it" }, item.content.takeIf(String::isNotBlank)?.let { "我的想法：$it" }).joinToString("\n")
-                split(combined).forEachIndexed { index, text ->
-                    add(AnalysisChunkEntity(sourceType = "reflection", sourceId = "${item.id}:$index", bookId = item.bookId, bookTitle = books[item.bookId]?.title.orEmpty(), chapterTitle = item.chapterTitle, content = text, normalizedContent = normalize(text), createdAt = item.createdAt))
+                split(item.content).forEachIndexed { index, text ->
+                    val bookTitle = books[item.bookId]?.title.orEmpty()
+                    add(Draft(evidence("reflection", "${item.id}:$index", item.bookId, bookTitle, item.chapterTitle, text, item.createdAt), "OPINION", "USER", text))
                 }
             }
             dao.getAllThoughts().forEach { item ->
                 split(item.content).forEachIndexed { index, text ->
-                    add(AnalysisChunkEntity(sourceType = "thought", sourceId = "${item.id}:$index", bookId = null, bookTitle = item.source, chapterTitle = item.mood, content = text, normalizedContent = normalize(text), createdAt = item.createdAt / 1000))
+                    add(Draft(evidence("thought", "${item.id}:$index", null, item.source, item.mood, text, item.createdAt / 1000), "OPINION", "USER", text))
+                }
+            }
+            dao.getAllConversationMessages().forEach { message ->
+                split(message.content).forEachIndexed { index, text ->
+                    val isUser = message.role == "USER"
+                    add(
+                        Draft(
+                            evidence("conversation_message", "${message.id}:$index", null, "AI对话", "", text, message.createdAt),
+                            layer = if (isUser) "OPINION" else "INFERENCE",
+                            authorType = if (isUser) "USER" else "AI",
+                            cognitiveContent = text,
+                        )
+                    )
                 }
             }
         }
-        dao.mergeAnalysisChunks(chunks)
-        return chunks.size
+
+        val storedEvidence = mergeEvidence(drafts.map(Draft::evidence))
+        val evidenceByKey = storedEvidence.associateBy { it.sourceType to it.sourceId }
+        val records = drafts.map { draft ->
+            val sourceKey = draft.evidence.sourceType to draft.evidence.sourceId
+            val recordId = "${draft.layer.lowercase()}:${draft.evidence.sourceType}:${draft.evidence.sourceId}"
+            CognitiveRecordEntity(
+                id = recordId,
+                layer = draft.layer,
+                content = draft.cognitiveContent,
+                normalizedContent = normalize(draft.cognitiveContent),
+                contentHash = hash(normalize(draft.cognitiveContent)),
+                status = if (draft.layer == "INFERENCE") "PENDING" else "CONFIRMED",
+                authorType = draft.authorType,
+                sourceType = draft.evidence.sourceType,
+                confidence = 1f,
+                createdAt = draft.evidence.createdAt,
+            ) to requireNotNull(evidenceByKey[sourceKey]).id
+        }
+        mergeCognitiveRecords(records.map { it.first })
+        dao.clearCognitiveEvidence()
+        if (records.isNotEmpty()) dao.insertCognitiveEvidence(records.map { (record, evidenceId) -> CognitiveEvidenceEntity(record.id, evidenceId) })
+        return storedEvidence.size
+    }
+
+    private suspend fun mergeEvidence(items: List<EvidenceChunkEntity>): List<EvidenceChunkEntity> {
+        val existing = dao.getAllEvidenceChunks().associateBy { it.sourceType to it.sourceId }
+        val incomingKeys = items.mapTo(hashSetOf()) { it.sourceType to it.sourceId }
+        val obsolete = existing.filterKeys { it !in incomingKeys }.values
+        if (obsolete.isNotEmpty()) {
+            dao.deleteEmbeddings("EVIDENCE", obsolete.map { it.id.toString() })
+            dao.deleteEvidenceChunks(obsolete.map(EvidenceChunkEntity::id))
+        }
+        return items.map { incoming ->
+            val previous = existing[incoming.sourceType to incoming.sourceId]
+            if (previous != null && previous.contentHash != incoming.contentHash) dao.deleteEmbeddings("EVIDENCE", listOf(previous.id.toString()))
+            val candidate = incoming.copy(id = previous?.id ?: 0)
+            candidate.copy(id = dao.upsertEvidenceChunk(candidate))
+        }
+    }
+
+    private suspend fun mergeCognitiveRecords(items: List<CognitiveRecordEntity>) {
+        val existing = dao.getAllCognitiveRecords().associateBy(CognitiveRecordEntity::id)
+        val incomingIds = items.mapTo(hashSetOf(), CognitiveRecordEntity::id)
+        val obsolete = existing.keys.filter { it !in incomingIds }
+        if (obsolete.isNotEmpty()) {
+            dao.deleteEmbeddings("COGNITIVE", obsolete)
+            dao.deleteCognitiveRecords(obsolete)
+        }
+        val merged = items.map { incoming ->
+            val previous = existing[incoming.id]
+            if (previous != null && previous.contentHash != incoming.contentHash) dao.deleteEmbeddings("COGNITIVE", listOf(previous.id))
+            incoming.copy(updatedAt = if (previous?.contentHash == incoming.contentHash) previous.updatedAt else System.currentTimeMillis())
+        }
+        if (merged.isNotEmpty()) dao.upsertCognitiveRecords(merged)
+    }
+
+    private fun evidence(sourceType: String, sourceId: String, bookId: String?, bookTitle: String, chapterTitle: String, content: String, createdAt: Long): EvidenceChunkEntity {
+        val normalized = normalize(content)
+        return EvidenceChunkEntity(sourceType = sourceType, sourceId = sourceId, bookId = bookId, bookTitle = bookTitle, chapterTitle = chapterTitle, content = content, normalizedContent = normalized, contentHash = hash(normalized), chunkVersion = CHUNK_VERSION, createdAt = createdAt)
     }
 
     private fun normalize(value: String): String = value.replace(Regex("[\\s\\u00A0]+"), " ").trim()
 
-    private fun split(value: String, maxLength: Int = 700): List<String> {
+    internal fun split(value: String): List<String> {
         val clean = normalize(value)
         if (clean.isBlank()) return emptyList()
-        if (clean.length <= maxLength) return listOf(clean)
-        val sentences = clean.split(Regex("(?<=[。！？；.!?;])"))
-        val result = mutableListOf<String>(); var current = StringBuilder()
-        sentences.forEach { sentence ->
-            if (current.isNotEmpty() && current.length + sentence.length > maxLength) { result += current.toString().trim(); current = StringBuilder() }
-            if (sentence.length > maxLength) sentence.chunked(maxLength).forEach { part -> if (current.isEmpty()) result += part else { result += current.toString().trim(); current = StringBuilder(); result += part } }
-            else current.append(sentence)
+        if (clean.length <= MAX_LENGTH) return listOf(clean)
+        val result = mutableListOf<String>()
+        var start = 0
+        while (start < clean.length) {
+            val hardEnd = minOf(start + MAX_LENGTH, clean.length)
+            val end = if (hardEnd == clean.length) hardEnd else findSentenceBoundary(clean, start, hardEnd)
+            result += clean.substring(start, end).trim()
+            if (end == clean.length) break
+            start = maxOf(start + 1, end - OVERLAP)
         }
-        if (current.isNotEmpty()) result += current.toString().trim()
         return result.filter(String::isNotBlank)
     }
+
+    private fun findSentenceBoundary(text: String, start: Int, hardEnd: Int): Int {
+        val minimum = start + (MAX_LENGTH * 2 / 3)
+        for (index in hardEnd - 1 downTo minimum) if (text[index] in "。！？；.!?;") return index + 1
+        return hardEnd
+    }
+
+    private fun hash(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray())
+        .joinToString("") { "%02x".format(it) }
 }

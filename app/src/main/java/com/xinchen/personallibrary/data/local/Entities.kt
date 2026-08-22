@@ -80,3 +80,110 @@ data class AnalysisChunkFts(
     val bookTitle: String,
     val chapterTitle: String,
 )
+
+@Entity(tableName = "evidence_chunks", indices = [Index(value = ["sourceType", "sourceId"], unique = true), Index("bookId")])
+data class EvidenceChunkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceType: String,
+    val sourceId: String,
+    val bookId: String?,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val content: String,
+    val normalizedContent: String,
+    val contentHash: String,
+    val chunkVersion: String,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "cognitive_records", indices = [Index("layer"), Index("status"), Index("sourceType")])
+data class CognitiveRecordEntity(
+    @PrimaryKey val id: String,
+    val layer: String,
+    val content: String,
+    val normalizedContent: String,
+    val contentHash: String,
+    val status: String,
+    val authorType: String,
+    val sourceType: String,
+    val confidence: Float,
+    val createdAt: Long,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+@Entity(tableName = "cognitive_evidence", primaryKeys = ["cognitiveRecordId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
+data class CognitiveEvidenceEntity(
+    val cognitiveRecordId: String,
+    val evidenceChunkId: Long,
+    val relationType: String = "SUPPORTS",
+    val evidenceWeight: Float = 1f,
+)
+
+@Entity(tableName = "embedding_records", primaryKeys = ["ownerType", "ownerId", "modelName"], indices = [Index("modelName")])
+data class EmbeddingRecordEntity(
+    val ownerType: String,
+    val ownerId: String,
+    val modelName: String,
+    val dimension: Int,
+    val contentHash: String,
+    val vector: ByteArray,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "conversations")
+data class ConversationEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "conversation_messages", indices = [Index("conversationId"), Index("role")])
+data class ConversationMessageEntity(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "profile_claims", indices = [Index("layer"), Index("status")])
+data class ProfileClaimEntity(
+    @PrimaryKey val id: String,
+    val statement: String,
+    val layer: String,
+    val status: String = "CONFIRMED",
+    val confidence: Float,
+    val contentHash: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "profile_evidence", primaryKeys = ["profileClaimId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
+data class ProfileEvidenceEntity(val profileClaimId: String, val evidenceChunkId: Long)
+
+@Entity(tableName = "profile_source_state")
+data class ProfileSourceStateEntity(@PrimaryKey val evidenceChunkId: Long, val contentHash: String, val processedAt: Long = System.currentTimeMillis())
+
+data class EmbeddingTarget(
+    val ownerType: String,
+    val ownerId: String,
+    val content: String,
+    val contentHash: String,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val layer: String,
+    val status: String,
+)
+
+data class EmbeddedSearchItem(
+    val ownerType: String,
+    val ownerId: String,
+    val content: String,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val layer: String,
+    val status: String,
+    val vector: ByteArray,
+)

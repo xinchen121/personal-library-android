@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class], version = 2, exportSchema = true)
+@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -23,6 +23,42 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_analysis_chunks_sourceType_sourceId` ON `analysis_chunks` (`sourceType`, `sourceId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_analysis_chunks_bookId` ON `analysis_chunks` (`bookId`)")
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `analysis_chunks_fts` USING FTS4(`content` TEXT NOT NULL, `bookTitle` TEXT NOT NULL, `chapterTitle` TEXT NOT NULL)")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `evidence_chunks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceType` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `bookId` TEXT, `bookTitle` TEXT NOT NULL, `chapterTitle` TEXT NOT NULL, `content` TEXT NOT NULL, `normalizedContent` TEXT NOT NULL, `contentHash` TEXT NOT NULL, `chunkVersion` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_evidence_chunks_sourceType_sourceId` ON `evidence_chunks` (`sourceType`, `sourceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_evidence_chunks_bookId` ON `evidence_chunks` (`bookId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `cognitive_records` (`id` TEXT NOT NULL, `layer` TEXT NOT NULL, `content` TEXT NOT NULL, `normalizedContent` TEXT NOT NULL, `contentHash` TEXT NOT NULL, `status` TEXT NOT NULL, `authorType` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `confidence` REAL NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cognitive_records_layer` ON `cognitive_records` (`layer`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cognitive_records_status` ON `cognitive_records` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cognitive_records_sourceType` ON `cognitive_records` (`sourceType`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `cognitive_evidence` (`cognitiveRecordId` TEXT NOT NULL, `evidenceChunkId` INTEGER NOT NULL, `relationType` TEXT NOT NULL, `evidenceWeight` REAL NOT NULL, PRIMARY KEY(`cognitiveRecordId`, `evidenceChunkId`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cognitive_evidence_evidenceChunkId` ON `cognitive_evidence` (`evidenceChunkId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `embedding_records` (`ownerType` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `modelName` TEXT NOT NULL, `dimension` INTEGER NOT NULL, `contentHash` TEXT NOT NULL, `vector` BLOB NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`ownerType`, `ownerId`, `modelName`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_embedding_records_modelName` ON `embedding_records` (`modelName`)")
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `conversations` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `conversation_messages` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_messages_conversationId` ON `conversation_messages` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_messages_role` ON `conversation_messages` (`role`)")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `profile_claims` (`id` TEXT NOT NULL, `statement` TEXT NOT NULL, `layer` TEXT NOT NULL, `status` TEXT NOT NULL, `confidence` REAL NOT NULL, `contentHash` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_profile_claims_layer` ON `profile_claims` (`layer`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_profile_claims_status` ON `profile_claims` (`status`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `profile_evidence` (`profileClaimId` TEXT NOT NULL, `evidenceChunkId` INTEGER NOT NULL, PRIMARY KEY(`profileClaimId`, `evidenceChunkId`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_profile_evidence_evidenceChunkId` ON `profile_evidence` (`evidenceChunkId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `profile_source_state` (`evidenceChunkId` INTEGER NOT NULL, `contentHash` TEXT NOT NULL, `processedAt` INTEGER NOT NULL, PRIMARY KEY(`evidenceChunkId`))")
             }
         }
     }

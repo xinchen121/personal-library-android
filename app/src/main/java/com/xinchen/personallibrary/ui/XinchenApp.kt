@@ -117,7 +117,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.thoughts) }
-            composable("ai") { AiScreen(state.analysisChunkCount, state.embeddedChunkCount, state.analysisResults, viewModel::semanticSearch) }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.analysisResults, state.aiAnswer, state.answerUncertainty, state.isAnswering, viewModel::semanticSearch) }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
     }
@@ -254,18 +254,27 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
     thoughts.forEach { thought -> Row(Modifier.padding(bottom = 14.dp)) { Box(Modifier.padding(top = 4.dp).size(13.dp).background(Gold, CircleShape)); Column(Modifier.padding(start = 12.dp)) { Text(thought.content, color = Ink, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp); Text("${thought.date} · ${thought.source} · ${thought.mood}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) } } }
 }
 
-@Composable private fun AiScreen(chunkCount: Int, embeddedCount: Int, results: List<AnalysisHit>, onSearch: (String) -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, results: List<AnalysisHit>, answer: String?, uncertainty: String?, answering: Boolean, onSearch: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    Page("从过去的自己里找答案", "语义检索", "已有 $embeddedCount / $chunkCount 个片段完成向量化。问题不必包含原文词汇，也能找到意思相近的内容。") {
+    Page("从过去的自己里找答案", "AI 阅读助手", "结合你的原始记录、长期画像和近期对话回答，并保留证据来源。") {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("例如：什么事情曾让我感到快乐？") }, singleLine = true, shape = RoundedCornerShape(17.dp))
-        Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && embeddedCount > 0, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("按语义检索我的阅读记录") }
+        Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (answering) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("根据我的记录回答") }
+        answer?.let {
+            Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(17.dp)) {
+                    Text("AI 回答", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(it, color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
+                    uncertainty?.let { level -> Text("不确定性：" + when (level) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)) }
+                }
+            }
+        }
         if (results.isNotEmpty()) SectionTitle("找到 ${results.size} 条相关内容")
         results.forEach { item ->
             Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "), color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(item.content, color = Ink, fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 8.dp))
-                    Text(if (item.sourceType == "reflection") "我的想法" else if (item.sourceType == "highlight") "微信读书划线" else "个人记录", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(when (item.layer) { "FACT" -> "事实层 · 书中陈述"; "OPINION" -> "观点层 · 已确认"; "INFERENCE" -> if (item.status == "PENDING") "推理层 · AI待确认" else "推理层"; else -> "原始证据" }, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
                     item.score?.let { Text("相似度 ${(it * 100).toInt()}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp)) }
                 }
             }

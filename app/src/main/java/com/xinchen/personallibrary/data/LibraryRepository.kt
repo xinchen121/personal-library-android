@@ -1,6 +1,8 @@
 package com.xinchen.personallibrary.data
 
 import com.xinchen.personallibrary.data.local.BookEntity
+import com.xinchen.personallibrary.data.local.ConversationEntity
+import com.xinchen.personallibrary.data.local.ConversationMessageEntity
 import com.xinchen.personallibrary.data.local.HighlightEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
 import com.xinchen.personallibrary.data.local.ReflectionEntity
@@ -17,14 +19,31 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     private val analysisIndexer = LocalAnalysisIndexer(dao)
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
-    val analysisChunkCount: Flow<Int> = dao.observeAnalysisChunkCount()
+    val analysisChunkCount: Flow<Int> = dao.observeEvidenceChunkCount()
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))
     suspend fun addThought(content: String, source: String, mood: String) { dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood)); analysisIndexer.rebuild() }
+    suspend fun saveConversationMessage(conversationId: String, messageId: String, role: String, content: String, createdAt: Long = System.currentTimeMillis()) {
+        val existing = dao.getConversation(conversationId)
+        dao.upsertConversation(ConversationEntity(conversationId, existing?.title ?: content.take(30).ifBlank { "AI对话" }, existing?.createdAt ?: createdAt, createdAt))
+        dao.upsertConversationMessage(ConversationMessageEntity(messageId, conversationId, role, content, createdAt))
+        analysisIndexer.rebuild()
+    }
+    suspend fun saveConversationExchange(conversationId: String, userMessageId: String, userContent: String, assistantMessageId: String, assistantContent: String, createdAt: Long = System.currentTimeMillis()) {
+        val existing = dao.getConversation(conversationId)
+        dao.upsertConversation(ConversationEntity(conversationId, existing?.title ?: userContent.take(30), existing?.createdAt ?: createdAt, createdAt))
+        dao.upsertConversationMessage(ConversationMessageEntity(userMessageId, conversationId, "USER", userContent, createdAt))
+        dao.upsertConversationMessage(ConversationMessageEntity(assistantMessageId, conversationId, "ASSISTANT", assistantContent, createdAt + 1))
+        analysisIndexer.rebuild()
+    }
     suspend fun getHighlights(bookId: String): List<HighlightEntity> = dao.getHighlights(bookId)
     suspend fun getReflections(bookId: String): List<ReflectionEntity> = dao.getReflections(bookId)
-    suspend fun rebuildAnalysisIndex(): Int = analysisIndexer.rebuild()
-    suspend fun ensureAnalysisIndex(): Int = if (dao.getAnalysisChunkCount() == 0) analysisIndexer.rebuild() else dao.getAnalysisChunkCount()
+    suspend fun rebuildAnalysisIndex(): Int = analysisIndexer.rebuild().also {
+        dao.putSyncState(SyncStateEntity("active_chunk_version", LocalAnalysisIndexer.CHUNK_VERSION))
+    }
+    suspend fun ensureAnalysisIndex(): Int = if (dao.getEvidenceChunkCount() == 0 || dao.getSyncState("active_chunk_version") != LocalAnalysisIndexer.CHUNK_VERSION) {
+        rebuildAnalysisIndex()
+    } else dao.getEvidenceChunkCount()
     suspend fun searchAnalysis(query: String) = dao.searchAnalysisChunks(query.trim())
 
     suspend fun testWeReadConnection(apiKey: String) {
@@ -64,7 +83,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
             highlightTotal += highlights.size; reflectionTotal += reflections.size
         }
         dao.putSyncState(SyncStateEntity("weread_last_success", System.currentTimeMillis().toString()))
-        analysisIndexer.rebuild()
+        rebuildAnalysisIndex()
         return SyncResult(notebookItems.size, highlightTotal, reflectionTotal)
     }
 

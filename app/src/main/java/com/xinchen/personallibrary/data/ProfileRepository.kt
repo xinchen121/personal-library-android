@@ -1,0 +1,85 @@
+package com.xinchen.personallibrary.data
+
+import com.xinchen.personallibrary.data.local.LibraryDao
+import com.xinchen.personallibrary.data.local.ProfileClaimEntity
+import com.xinchen.personallibrary.data.local.ProfileEvidenceEntity
+import com.xinchen.personallibrary.data.local.ProfileSourceStateEntity
+import com.xinchen.personallibrary.data.local.SyncStateEntity
+import com.xinchen.personallibrary.data.remote.AiGateway
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class GroundedAnswer(val answer: String, val uncertainty: String, val citations: List<String>)
+
+class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
+    companion object { private const val BATCH_SIZE = 80 }
+
+    suspend fun updateProfile(workerUrl: String, authorization: String? = null): Int {
+        if (workerUrl.isBlank()) return 0
+        var updated = 0
+        while (true) {
+            val evidence = dao.getEvidenceNeedingProfile(BATCH_SIZE)
+            if (evidence.isEmpty()) break
+            val initialized = dao.getSyncState("profile_initialized") == "1"
+            val payload = JSONObject().put("records", JSONArray(evidence.map { item ->
+                JSONObject().put("evidenceId", item.id.toString()).put("sourceType", item.sourceType)
+                    .put("bookTitle", item.bookTitle).put("chapterTitle", item.chapterTitle).put("content", item.content)
+            }))
+            val path = if (initialized) "/v1/profile/update" else "/v1/profile/bootstrap"
+            if (initialized) payload.put("existingClaims", JSONArray(dao.getActiveProfileClaims().take(80).map { claimJson(it) }))
+            val response = postJson(workerUrl.trimEnd('/') + path, authorization, payload)
+            applyClaims(response.optJSONArray("claims") ?: JSONArray(), evidence.mapTo(hashSetOf()) { it.id })
+            dao.markProfileSources(evidence.map { ProfileSourceStateEntity(it.id, it.contentHash) })
+            dao.putSyncState(SyncStateEntity("profile_initialized", "1"))
+            updated += evidence.size
+        }
+        return updated
+    }
+
+    suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null): GroundedAnswer {
+        require(workerUrl.isNotBlank()) { "AI Worker 尚未配置" }
+        val evidenceHits = hits.filter { it.ownerType != "PROFILE" }.take(30)
+        val profileHits = hits.filter { it.ownerType == "PROFILE" }.take(20)
+        val payload = JSONObject()
+            .put("query", query)
+            .put("evidence", JSONArray(evidenceHits.map { hit -> JSONObject().put("evidenceId", "${hit.ownerType}:${hit.ownerId}").put("layer", hit.layer).put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle) }))
+            .put("profileClaims", JSONArray(profileHits.map { hit -> JSONObject().put("id", hit.ownerId).put("statement", hit.content) }))
+            .put("recentMessages", JSONArray(dao.getRecentConversationMessages(12).reversed().map { JSONObject().put("role", it.role.lowercase()).put("content", it.content) }))
+        val response = postJson(workerUrl.trimEnd('/') + "/v1/answer", authorization, payload)
+        val citations = response.optJSONArray("citations") ?: JSONArray()
+        return GroundedAnswer(response.optString("answer"), response.optString("uncertainty", "HIGH"), (0 until citations.length()).map { citations.getJSONObject(it).optString("evidenceId") })
+    }
+
+    private suspend fun applyClaims(items: JSONArray, validEvidence: Set<Long>) {
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            val statement = item.optString("statement").trim()
+            if (statement.isBlank()) continue
+            val id = hash(statement)
+            if (item.optString("action") == "DELETE") { dao.deleteEmbeddings("PROFILE", listOf(id)); dao.deleteProfileClaim(id); continue }
+            val contentHash = hash(statement)
+            dao.upsertProfileClaim(ProfileClaimEntity(id, statement, item.optString("layer", "OPINION"), confidence = item.optDouble("confidence", 0.5).toFloat(), contentHash = contentHash))
+            val ids = item.optJSONArray("evidenceIds") ?: JSONArray()
+            val links = (0 until ids.length()).mapNotNull { ids.optString(it).toLongOrNull() }.filter { it in validEvidence }.map { ProfileEvidenceEntity(id, it) }
+            if (links.isNotEmpty()) dao.upsertProfileEvidence(links)
+        }
+    }
+
+    private suspend fun postJson(url: String, authorization: String?, payload: JSONObject): JSONObject {
+        val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
+        val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()
+        val response = runCatching { JSONObject(raw) }.getOrElse {
+            error("AI Worker 返回了无法解析的响应（HTTP ${http.code()}）")
+        }
+        if (!http.isSuccessful) {
+            val message = response.optJSONObject("error")?.optString("message").orEmpty()
+            error(message.ifBlank { "AI Worker 请求失败（HTTP ${http.code()}）" })
+        }
+        response.optJSONObject("error")?.let { error(it.optString("message", "AI Worker 处理失败")) }
+        return response
+    }
+
+    private fun claimJson(item: ProfileClaimEntity) = JSONObject().put("id", item.id).put("statement", item.statement).put("layer", item.layer).put("confidence", item.confidence)
+    private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+}
