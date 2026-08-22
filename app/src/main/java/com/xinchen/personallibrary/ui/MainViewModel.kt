@@ -8,6 +8,7 @@ import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
+import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
@@ -207,28 +208,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (state.embeddedChunkCount == 0) return message("请先在设置中生成片段向量")
         viewModelScope.launch {
             _uiState.update { it.copy(isAnswering = true, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList()) }
-            runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, 50) }
+            runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
                 .onSuccess { results ->
-                    val evidenceIds = results.filter { it.ownerType != "PROFILE" }.take(30).mapTo(hashSetOf()) { it.ownerType to it.ownerId }
-                    val profileIds = results.filter { it.ownerType == "PROFILE" }.take(20).mapTo(hashSetOf()) { it.ownerType to it.ownerId }
-                    val sentIds = evidenceIds + profileIds
-                    _uiState.update { current ->
-                        current.copy(
-                            retrievalTrace = results.map { hit -> RetrievalTrace(hit.ownerType, hit.ownerId, hit.layer, hit.status, listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · "), hit.content, hit.score, (hit.ownerType to hit.ownerId) in sentIds) },
-                            sentEvidenceCount = evidenceIds.size,
-                            sentProfileCount = profileIds.size,
-                            sentRecentMessageCount = current.chatMessages.takeLast(12).size,
-                        )
-                    }
+                    val candidates = RetrievalPolicy.candidates(results)
                     val workerUrl = embeddingSettings.getWorkerUrl()
                     if (workerUrl.isBlank()) {
-                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, analysisResults = results.take(20).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (results.isEmpty()) "没有找到相关内容" else null) }
+                        val selected = RetrievalPolicy.fallbackSelection(candidates)
+                        updateRetrievalTrace(results, selected)
+                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
                     } else {
-                        runCatching { profileRepository.answer(workerUrl, query, results, workerAuthorization()) }
+                        runCatching {
+                            val selected = profileRepository.rerank(workerUrl, query, candidates, workerAuthorization())
+                            updateRetrievalTrace(results, selected)
+                            selected to profileRepository.answer(workerUrl, query, selected, workerAuthorization())
+                        }
                             .onSuccess { answer ->
-                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty, analysisResults = results.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
+                                val (selected, groundedAnswer) = answer
+                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
                                 val now = System.currentTimeMillis()
-                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), answer.answer, now)
+                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), groundedAnswer.answer, now)
                                 launch {
                                     runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization()) }
                                     generateTimeline(force = true, notify = false)
@@ -246,6 +244,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
                 }
         }
+    }
+
+    private fun updateRetrievalTrace(results: List<com.xinchen.personallibrary.data.LayeredSemanticHit>, selected: List<com.xinchen.personallibrary.data.LayeredSemanticHit>) {
+        val sentIds = selected.mapTo(hashSetOf()) { it.ownerType to it.ownerId }
+        _uiState.update { current -> current.copy(
+            retrievalTrace = results.map { hit -> RetrievalTrace(hit.ownerType, hit.ownerId, hit.layer, hit.status, listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · "), hit.content, hit.score, (hit.ownerType to hit.ownerId) in sentIds) },
+            sentEvidenceCount = selected.count { it.ownerType != "PROFILE" },
+            sentProfileCount = selected.count { it.ownerType == "PROFILE" },
+            sentRecentMessageCount = current.chatMessages.takeLast(12).size,
+        ) }
     }
 
     fun refreshTimeline() = generateTimeline(force = true, notify = true)

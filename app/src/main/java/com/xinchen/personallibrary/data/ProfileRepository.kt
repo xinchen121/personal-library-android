@@ -37,10 +37,25 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
         return updated
     }
 
+    suspend fun rerank(workerUrl: String, query: String, candidates: List<LayeredSemanticHit>, authorization: String? = null): List<LayeredSemanticHit> {
+        if (candidates.isEmpty()) return emptyList()
+        val byId = candidates.associateBy(::hitId)
+        val payload = JSONObject().put("query", query).put("candidates", JSONArray(candidates.map { hitJson(it) }))
+        val selected = runCatching {
+            val response = postJson(workerUrl.trimEnd('/') + "/v1/rerank", authorization, payload)
+            val items = response.optJSONArray("selected") ?: JSONArray()
+            (0 until items.length()).mapNotNull { index ->
+                val item = items.optJSONObject(index) ?: return@mapNotNull null
+                byId[item.optString("candidateId")]
+            }.distinctBy(::hitId).take(RetrievalPolicy.RERANK_LIMIT)
+        }.getOrNull().orEmpty()
+        return selected.ifEmpty { RetrievalPolicy.fallbackSelection(candidates) }
+    }
+
     suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null): GroundedAnswer {
         require(workerUrl.isNotBlank()) { "AI Worker 尚未配置" }
-        val evidenceHits = hits.filter { it.ownerType != "PROFILE" }.take(30)
-        val profileHits = hits.filter { it.ownerType == "PROFILE" }.take(20)
+        val evidenceHits = hits.filter { it.ownerType != "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
+        val profileHits = hits.filter { it.ownerType == "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
         val payload = JSONObject()
             .put("query", query)
             .put("evidence", JSONArray(evidenceHits.map { hit -> JSONObject().put("evidenceId", "${hit.ownerType}:${hit.ownerId}").put("layer", hit.layer).put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle) }))
@@ -50,6 +65,12 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
         val citations = response.optJSONArray("citations") ?: JSONArray()
         return GroundedAnswer(response.optString("answer"), response.optString("uncertainty", "HIGH"), (0 until citations.length()).map { citations.getJSONObject(it).optString("evidenceId") })
     }
+
+    private fun hitId(hit: LayeredSemanticHit) = "${hit.ownerType}:${hit.ownerId}"
+    private fun hitJson(hit: LayeredSemanticHit) = JSONObject()
+        .put("candidateId", hitId(hit)).put("layer", hit.layer).put("status", hit.status)
+        .put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle)
+        .put("vectorScore", hit.score.toDouble())
 
     private suspend fun applyClaims(items: JSONArray, validEvidence: Set<Long>) {
         for (index in 0 until items.length()) {
