@@ -3,6 +3,8 @@ package com.xinchen.personallibrary.data
 import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.ConversationEntity
 import com.xinchen.personallibrary.data.local.ConversationMessageEntity
+import com.xinchen.personallibrary.data.local.MessageCitationEntity
+import com.xinchen.personallibrary.data.local.MessageCitationView
 import com.xinchen.personallibrary.data.local.HighlightEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
 import com.xinchen.personallibrary.data.local.ReflectionEntity
@@ -10,6 +12,7 @@ import com.xinchen.personallibrary.data.local.SyncStateEntity
 import com.xinchen.personallibrary.data.local.ThoughtEntity
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,7 +23,11 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
     val analysisChunkCount: Flow<Int> = dao.observeEvidenceChunkCount()
-    val mainConversation: Flow<List<ConversationMessageEntity>> = dao.observeConversationMessages("main")
+    data class ConversationItem(val message: ConversationMessageEntity, val citations: List<MessageCitationView>)
+    val mainConversation: Flow<List<ConversationItem>> = combine(dao.observeConversationMessages("main"), dao.observeMessageCitations("main")) { messages, citations ->
+        val byMessage = citations.groupBy(MessageCitationView::messageId)
+        messages.map { ConversationItem(it, byMessage[it.id].orEmpty()) }
+    }
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))
     suspend fun addThought(content: String, source: String, mood: String) { dao.insertThought(ThoughtEntity(content = content, source = source, mood = mood)); analysisIndexer.rebuild() }
@@ -30,11 +37,14 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
         dao.upsertConversationMessage(ConversationMessageEntity(messageId, conversationId, role, content, createdAt))
         analysisIndexer.rebuild()
     }
-    suspend fun saveConversationExchange(conversationId: String, userMessageId: String, userContent: String, assistantMessageId: String, assistantContent: String, createdAt: Long = System.currentTimeMillis()) {
+    suspend fun saveConversationExchange(conversationId: String, userMessageId: String, userContent: String, assistantMessageId: String, assistantContent: String, citations: List<MessageCitationEntity> = emptyList(), createdAt: Long = System.currentTimeMillis()) {
         val existing = dao.getConversation(conversationId)
-        dao.upsertConversation(ConversationEntity(conversationId, existing?.title ?: userContent.take(30), existing?.createdAt ?: createdAt, createdAt))
-        dao.upsertConversationMessage(ConversationMessageEntity(userMessageId, conversationId, "USER", userContent, createdAt))
-        dao.upsertConversationMessage(ConversationMessageEntity(assistantMessageId, conversationId, "ASSISTANT", assistantContent, createdAt + 1))
+        dao.saveConversationExchange(
+            ConversationEntity(conversationId, existing?.title ?: userContent.take(30), existing?.createdAt ?: createdAt, createdAt),
+            ConversationMessageEntity(userMessageId, conversationId, "USER", userContent, createdAt),
+            ConversationMessageEntity(assistantMessageId, conversationId, "ASSISTANT", assistantContent, createdAt + 1),
+            citations,
+        )
         analysisIndexer.rebuild()
     }
     suspend fun getHighlights(bookId: String): List<HighlightEntity> = dao.getHighlights(bookId)

@@ -13,6 +13,7 @@ import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
+import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import com.xinchen.personallibrary.data.remote.AiGateway
@@ -36,7 +37,8 @@ data class Book(val id: String, val title: String, val uri: String, val progress
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
-data class ChatMessage(val id: String, val role: String, val content: String, val date: String)
+data class CitationCard(val citationId: String, val source: String, val excerpt: String, val reason: String)
+data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList())
 data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
@@ -83,7 +85,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
         viewModelScope.launch {
             repository.mainConversation.collect { messages ->
-                _uiState.update { state -> state.copy(chatMessages = messages.map { ChatMessage(it.id, it.role, it.content, formatDateTime(it.createdAt)) }) }
+                _uiState.update { state -> state.copy(chatMessages = messages.map { item ->
+                    val message = item.message
+                    ChatMessage(message.id, message.role, message.content, formatDateTime(message.createdAt), item.citations.map { citation ->
+                        CitationCard(citation.citationId, listOf(citation.bookTitle, citation.chapterTitle).filter(String::isNotBlank).joinToString(" · ").ifBlank { citation.ownerType }, citation.contentSnapshot, citation.reason)
+                    })
+                }) }
             }
         }
         viewModelScope.launch {
@@ -236,7 +243,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 val (selected, groundedAnswer) = answer
                                 _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
                                 val now = System.currentTimeMillis()
-                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), groundedAnswer.answer, now)
+                                val assistantMessageId = UUID.randomUUID().toString()
+                                val selectedById = selected.associateBy { "${it.ownerType}:${it.ownerId}" }
+                                val citations = groundedAnswer.citations.mapIndexedNotNull { index, citation -> selectedById[citation.citationId]?.let { hit ->
+                                    MessageCitationEntity(assistantMessageId, citation.citationId, hit.ownerType, hit.ownerId, citation.reason, index, hit.bookTitle, hit.chapterTitle, hit.content)
+                                } }
+                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, now)
                                 launch {
                                     runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
                                     generateTimeline(force = true, notify = false)

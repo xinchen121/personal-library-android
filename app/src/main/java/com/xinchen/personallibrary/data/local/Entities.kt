@@ -148,6 +148,31 @@ data class ConversationMessageEntity(
     val createdAt: Long,
 )
 
+@Entity(tableName = "message_citations", primaryKeys = ["messageId", "citationId"], indices = [Index("messageId")])
+data class MessageCitationEntity(
+    val messageId: String,
+    val citationId: String,
+    val ownerType: String,
+    val ownerId: String,
+    val reason: String,
+    val ordinal: Int,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val contentSnapshot: String,
+)
+
+data class MessageCitationView(
+    val messageId: String,
+    val citationId: String,
+    val ownerType: String,
+    val ownerId: String,
+    val reason: String,
+    val ordinal: Int,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val contentSnapshot: String,
+)
+
 @Entity(tableName = "profile_claims", indices = [Index("layer"), Index("status")])
 data class ProfileClaimEntity(
     @PrimaryKey val id: String,

@@ -51,6 +51,9 @@ interface LibraryDao {
     @Query("SELECT * FROM conversation_messages WHERE conversationId = :conversationId ORDER BY createdAt")
     fun observeConversationMessages(conversationId: String): Flow<List<ConversationMessageEntity>>
 
+    @Query("SELECT c.* FROM message_citations c JOIN conversation_messages m ON m.id = c.messageId WHERE m.conversationId = :conversationId ORDER BY c.ordinal")
+    fun observeMessageCitations(conversationId: String): Flow<List<MessageCitationView>>
+
     @Query("SELECT * FROM evidence_chunks")
     suspend fun getAllEvidenceChunks(): List<EvidenceChunkEntity>
 
@@ -120,6 +123,17 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvidenceChunk(item: EvidenceChunkEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMessageCitations(items: List<MessageCitationEntity>)
+
+    @Transaction
+    suspend fun saveConversationExchange(conversation: ConversationEntity, userMessage: ConversationMessageEntity, assistantMessage: ConversationMessageEntity, citations: List<MessageCitationEntity>) {
+        upsertConversation(conversation)
+        upsertConversationMessage(userMessage)
+        upsertConversationMessage(assistantMessage)
+        if (citations.isNotEmpty()) upsertMessageCitations(citations)
+    }
 
     @Query("DELETE FROM evidence_chunks WHERE id IN (:ids)")
     suspend fun deleteEvidenceChunks(ids: List<Long>)

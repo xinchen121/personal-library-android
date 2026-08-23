@@ -10,7 +10,8 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class GroundedAnswer(val answer: String, val uncertainty: String, val citations: List<String>)
+data class AnswerCitation(val citationId: String, val reason: String)
+data class GroundedAnswer(val answer: String, val uncertainty: String, val citations: List<AnswerCitation>)
 
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
     companion object { private const val BATCH_SIZE = 80 }
@@ -60,11 +61,17 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
             .put("modelProvider", modelProvider)
             .put("query", query)
             .put("evidence", JSONArray(evidenceHits.map { hit -> JSONObject().put("evidenceId", "${hit.ownerType}:${hit.ownerId}").put("layer", hit.layer).put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle) }))
-            .put("profileClaims", JSONArray(profileHits.map { hit -> JSONObject().put("id", hit.ownerId).put("statement", hit.content) }))
+            .put("profileClaims", JSONArray(profileHits.map { hit -> JSONObject().put("evidenceId", hitId(hit)).put("id", hit.ownerId).put("statement", hit.content) }))
             .put("recentMessages", JSONArray(dao.getRecentConversationMessages(12).reversed().map { JSONObject().put("role", it.role.lowercase()).put("content", it.content) }))
         val response = postJson(workerUrl.trimEnd('/') + "/v1/answer", authorization, payload)
+        val validIds = hits.mapTo(hashSetOf(), ::hitId)
         val citations = response.optJSONArray("citations") ?: JSONArray()
-        return GroundedAnswer(response.optString("answer"), response.optString("uncertainty", "HIGH"), (0 until citations.length()).map { citations.getJSONObject(it).optString("evidenceId") })
+        val parsed = (0 until citations.length()).mapNotNull { index ->
+            val item = citations.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("evidenceId")
+            id.takeIf { it in validIds }?.let { AnswerCitation(it, item.optString("reason")) }
+        }.distinctBy(AnswerCitation::citationId)
+        return GroundedAnswer(response.optString("answer"), response.optString("uncertainty", "HIGH"), parsed)
     }
 
     private fun hitId(hit: LayeredSemanticHit) = "${hit.ownerType}:${hit.ownerId}"

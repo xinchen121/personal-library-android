@@ -421,7 +421,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
                 }
             }
         }
-        messages.takeLast(20).forEach { ChatBubble(it.role, it.content, it.date) }
+        messages.takeLast(20).forEach { ChatBubble(it.role, it.content, it.date, it.citations) }
         pendingMessage?.let { ChatBubble("USER", it, "正在发送") }
         if (answering) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -445,7 +445,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
 }
 
 @Composable
-private fun ChatBubble(role: String, content: String, meta: String) {
+private fun ChatBubble(role: String, content: String, meta: String, citations: List<CitationCard> = emptyList()) {
     val user = role == "USER"
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         Card(Modifier.fillMaxWidth(0.86f), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (user) Ink else Color.White)) {
@@ -453,6 +453,18 @@ private fun ChatBubble(role: String, content: String, meta: String) {
                 Text(if (user) "你" else "DeepSeek", color = if (user) Gold else Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(content, color = if (user) Color.White else Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 5.dp))
                 Text(meta, color = if (user) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+                if (!user && citations.isNotEmpty()) {
+                    Text("依据", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    citations.forEach { citation ->
+                        Card(Modifier.fillMaxWidth().padding(top = 7.dp), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F3EE))) {
+                            Column(Modifier.padding(11.dp)) {
+                                Text(citation.source, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(citation.excerpt, color = Ink, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
+                                if (citation.reason.isNotBlank()) Text(citation.reason, color = Muted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
