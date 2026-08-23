@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull.orEmpty()
+
 android {
     namespace = "com.xinchen.personallibrary"
     compileSdk {
@@ -16,6 +18,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "DEFAULT_WORKER_URL", "\"https://xinchen-ai.haiyangwan2026.workers.dev\"")
+        buildConfigField("String", "FRIEND_APP_AUTH_TOKEN", "\"${friendWorkerToken.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +37,9 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
+    androidResources { noCompress += listOf("tflite", "model") }
 }
 
 ksp {

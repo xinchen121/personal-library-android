@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.xinchen.personallibrary.data.LibraryRepository
 import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
+import com.xinchen.personallibrary.data.EmbeddedModelInstaller
 import com.xinchen.personallibrary.data.AiModels
 import com.xinchen.personallibrary.data.CitationDetail
 import com.xinchen.personallibrary.data.CitationRepository
@@ -22,6 +23,7 @@ import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import com.xinchen.personallibrary.data.remote.AiGateway
 import com.xinchen.personallibrary.data.security.ApiKeyStore
+import com.xinchen.personallibrary.BuildConfig
 import java.time.Instant
 import android.net.Uri
 import android.util.Log
@@ -70,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val citationRepository = CitationRepository(dao)
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val embeddingSettings = EmbeddingSettingsStore(application)
+    private val embeddedModelInstaller = EmbeddedModelInstaller(application)
     private val apiKeyStore = ApiKeyStore(application)
     private val _uiState = MutableStateFlow(MainUiState(
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
@@ -81,6 +84,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
+        if (apiKeyStore.getAiWorkerToken() == null && BuildConfig.FRIEND_APP_AUTH_TOKEN.length >= 24) {
+            apiKeyStore.saveAiWorkerToken(BuildConfig.FRIEND_APP_AUTH_TOKEN)
+        }
         viewModelScope.launch {
             combine(repository.books, repository.thoughts, repository.analysisChunkCount) { books, thoughts, count ->
                 val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount) }
@@ -106,6 +112,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            runCatching { embeddedModelInstaller.ensureInstalled() }
+                .onSuccess { installed ->
+                    embeddingSettings.saveModelPath(installed.modelPath)
+                    embeddingSettings.saveTokenizerPath(installed.tokenizerPath)
+                    _uiState.update { it.copy(hasLocalEmbeddingModel = true, hasLocalTokenizer = true) }
+                }
+                .onFailure { error -> message("内置模型安装失败：${error.message ?: "未知错误"}") }
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
             if (embeddingSettings.getWorkerUrl().isNotBlank()) runCatching { profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization(), selectedModelId()) }
