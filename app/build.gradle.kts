@@ -1,10 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
 
-val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull.orEmpty()
+val privateLocalProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull
+    ?: privateLocalProperties.getProperty("FRIEND_APP_AUTH_TOKEN").orEmpty()
 
 android {
     namespace = "com.xinchen.personallibrary"
