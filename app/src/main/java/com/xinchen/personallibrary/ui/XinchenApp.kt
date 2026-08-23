@@ -62,6 +62,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.xinchen.personallibrary.data.TimelinePeriod
+import com.xinchen.personallibrary.data.AiModels
 
 private val Ink = Color(0xFF20364F)
 private val Cream = Color(0xFFFBF8F1)
@@ -119,9 +120,9 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), viewModel::semanticSearch) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch) { navController.navigate("ai_retrieval") } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
     }
 }
@@ -409,9 +410,9 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, onSearch: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    Page("和 DeepSeek 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
+    Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
         if (messages.isEmpty() && pendingMessage == null) {
             Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(17.dp)) {
@@ -425,7 +426,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
         if (answering) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Gold)
-                Text("正在本地检索并等待 DeepSeek…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
+                Text("正在本地检索并等待 $modelName…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
             }
         }
         if (!answering && answer != null && messages.lastOrNull()?.content != answer) ChatBubble("ASSISTANT", answer, uncertaintyLabel(uncertainty))
@@ -439,7 +440,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
         }
         if (hasTrace) Text("查看本次检索与发送内容  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
-        Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送给 DeepSeek") }
+        Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送给 $modelName") }
     }
 }
 
@@ -492,9 +493,24 @@ private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType)
 
 private fun uncertaintyLabel(value: String?): String = "不确定性：" + when (value) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }
 
-@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
+@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
     var key by remember { mutableStateOf("") }
     Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
+        SectionTitle("AI 模型")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                AiModels.all.forEach { model ->
+                    val selected = model.id == selectedModelId
+                    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onSelectModel(model.id) }, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFFFFF4DA) else Color(0xFFF5F3EE))) {
+                        Row(Modifier.fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column { Text(model.displayName, color = Ink, fontWeight = FontWeight.Bold); Text(model.modelName, color = Muted, fontSize = 11.sp) }
+                            Text(if (selected) "已选择" else "选择", color = if (selected) Gold else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text("模型 API Key 只保存在 Cloudflare Secret，手机不会保存厂商密钥。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        }
         SectionTitle("微信读书")
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {

@@ -15,14 +15,14 @@ data class GroundedAnswer(val answer: String, val uncertainty: String, val citat
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
     companion object { private const val BATCH_SIZE = 80 }
 
-    suspend fun updateProfile(workerUrl: String, authorization: String? = null): Int {
+    suspend fun updateProfile(workerUrl: String, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): Int {
         if (workerUrl.isBlank()) return 0
         var updated = 0
         while (true) {
             val evidence = dao.getEvidenceNeedingProfile(BATCH_SIZE)
             if (evidence.isEmpty()) break
             val initialized = dao.getSyncState("profile_initialized") == "1"
-            val payload = JSONObject().put("records", JSONArray(evidence.map { item ->
+            val payload = JSONObject().put("modelProvider", modelProvider).put("records", JSONArray(evidence.map { item ->
                 JSONObject().put("evidenceId", item.id.toString()).put("sourceType", item.sourceType)
                     .put("bookTitle", item.bookTitle).put("chapterTitle", item.chapterTitle).put("content", item.content)
             }))
@@ -37,10 +37,10 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
         return updated
     }
 
-    suspend fun rerank(workerUrl: String, query: String, candidates: List<LayeredSemanticHit>, authorization: String? = null): List<LayeredSemanticHit> {
+    suspend fun rerank(workerUrl: String, query: String, candidates: List<LayeredSemanticHit>, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): List<LayeredSemanticHit> {
         if (candidates.isEmpty()) return emptyList()
         val byId = candidates.associateBy(::hitId)
-        val payload = JSONObject().put("query", query).put("candidates", JSONArray(candidates.map { hitJson(it) }))
+        val payload = JSONObject().put("modelProvider", modelProvider).put("query", query).put("candidates", JSONArray(candidates.map { hitJson(it) }))
         val selected = runCatching {
             val response = postJson(workerUrl.trimEnd('/') + "/v1/rerank", authorization, payload)
             val items = response.optJSONArray("selected") ?: JSONArray()
@@ -52,11 +52,12 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
         return selected.ifEmpty { RetrievalPolicy.fallbackSelection(candidates) }
     }
 
-    suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null): GroundedAnswer {
+    suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): GroundedAnswer {
         require(workerUrl.isNotBlank()) { "AI Worker 尚未配置" }
         val evidenceHits = hits.filter { it.ownerType != "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
         val profileHits = hits.filter { it.ownerType == "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
         val payload = JSONObject()
+            .put("modelProvider", modelProvider)
             .put("query", query)
             .put("evidence", JSONArray(evidenceHits.map { hit -> JSONObject().put("evidenceId", "${hit.ownerType}:${hit.ownerId}").put("layer", hit.layer).put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle) }))
             .put("profileClaims", JSONArray(profileHits.map { hit -> JSONObject().put("id", hit.ownerId).put("statement", hit.content) }))

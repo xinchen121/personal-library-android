@@ -75,7 +75,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
         }
     }
 
-    suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false): Int {
+    suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): Int {
         if (workerUrl.isBlank() || (!force && dao.getTimelinePeriodCount() > 0)) return 0
         val allEvidence = dao.getAllEvidenceChunks().filter { it.createdAt > 0 }.sortedBy { normalizeSeconds(it.createdAt) }
         if (allEvidence.isEmpty()) return 0
@@ -83,6 +83,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
         val selected = sampleEvenly(if (personal.size >= 24) personal else allEvidence, MAX_EVIDENCE)
         val validEvidenceIds = selected.mapTo(hashSetOf()) { it.id }
         val payload = JSONObject()
+            .put("modelProvider", modelProvider)
             .put("evidence", JSONArray(selected.map { item ->
                 JSONObject()
                     .put("evidenceId", item.id.toString())

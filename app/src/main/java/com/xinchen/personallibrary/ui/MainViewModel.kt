@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.xinchen.personallibrary.data.LibraryRepository
 import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
+import com.xinchen.personallibrary.data.AiModels
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.RetrievalPolicy
@@ -41,7 +42,7 @@ data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
-    val embeddedChunkCount: Int = 0, val workerUrl: String = "", val isEmbedding: Boolean = false,
+    val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
     val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false,
     val aiError: String? = null,
@@ -64,6 +65,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState(
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
         workerUrl = embeddingSettings.getWorkerUrl(),
+        selectedAiModelId = embeddingSettings.getAiModelId(),
         hasLocalEmbeddingModel = File(embeddingSettings.getModelPath()).isFile,
         hasLocalTokenizer = File(embeddingSettings.getTokenizerPath()).isFile,
     ))
@@ -87,7 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
-            if (embeddingSettings.getWorkerUrl().isNotBlank()) runCatching { profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization()) }
+            if (embeddingSettings.getWorkerUrl().isNotBlank()) runCatching { profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization(), selectedModelId()) }
                 .onFailure { Log.e("XinchenProfile", "Profile bootstrap failed", it) }
             if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = false, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
@@ -141,7 +143,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (workerUrl.isBlank()) {
                         if (canEmbedLocally) generateEmbeddings()
                     } else launch {
-                        runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization()) }
+                        runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
                         generateTimeline(force = true, notify = false)
                         if (canEmbedLocally) generateEmbeddings()
                     }
@@ -178,6 +180,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         apiKeyStore.saveAiWorkerToken(token)
         _uiState.update { it.copy(workerUrl = embeddingSettings.getWorkerUrl(), saveMessage = "AI服务连接已安全保存") }
     }
+
+    fun selectAiModel(modelId: String) {
+        embeddingSettings.saveAiModelId(modelId)
+        val selected = AiModels.find(modelId)
+        _uiState.update { it.copy(selectedAiModelId = selected.id, saveMessage = "已切换到${selected.displayName}") }
+    }
+
+    private fun selectedModelId(): String = embeddingSettings.getAiModelId()
 
     private fun workerAuthorization(): String? = apiKeyStore.getAiWorkerToken()?.let { "Bearer $it" }
 
@@ -218,9 +228,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
                     } else {
                         runCatching {
-                            val selected = profileRepository.rerank(workerUrl, query, candidates, workerAuthorization())
+                            val selected = profileRepository.rerank(workerUrl, query, candidates, workerAuthorization(), selectedModelId())
                             updateRetrievalTrace(results, selected)
-                            selected to profileRepository.answer(workerUrl, query, selected, workerAuthorization())
+                            selected to profileRepository.answer(workerUrl, query, selected, workerAuthorization(), selectedModelId())
                         }
                             .onSuccess { answer ->
                                 val (selected, groundedAnswer) = answer
@@ -228,7 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 val now = System.currentTimeMillis()
                                 repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, UUID.randomUUID().toString(), groundedAnswer.answer, now)
                                 launch {
-                                    runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization()) }
+                                    runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
                                     generateTimeline(force = true, notify = false)
                                     generateEmbeddings()
                                 }
@@ -263,7 +273,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (workerUrl.isBlank() || _uiState.value.isTimelineLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isTimelineLoading = true) }
-            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), force) }
+            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), force, selectedModelId()) }
                 .onSuccess { count ->
                     _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
                 }
