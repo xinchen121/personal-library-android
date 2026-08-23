@@ -54,6 +54,12 @@ interface LibraryDao {
     @Query("SELECT c.* FROM message_citations c JOIN conversation_messages m ON m.id = c.messageId WHERE m.conversationId = :conversationId ORDER BY c.ordinal")
     fun observeMessageCitations(conversationId: String): Flow<List<MessageCitationView>>
 
+    @Query("SELECT s.* FROM message_answer_sections s JOIN conversation_messages m ON m.id = s.messageId WHERE m.conversationId = :conversationId ORDER BY s.sectionType, s.ordinal")
+    fun observeAnswerSections(conversationId: String): Flow<List<MessageAnswerSectionEntity>>
+
+    @Query("SELECT c.* FROM answer_section_citations c JOIN conversation_messages m ON m.id = c.messageId WHERE m.conversationId = :conversationId ORDER BY c.sectionType, c.ordinal")
+    fun observeAnswerSectionCitations(conversationId: String): Flow<List<AnswerSectionCitationEntity>>
+
     @Query("SELECT * FROM message_citations WHERE citationId = :citationId ORDER BY ordinal LIMIT 1")
     suspend fun getMessageCitation(citationId: String): MessageCitationEntity?
 
@@ -145,12 +151,20 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMessageCitations(items: List<MessageCitationEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAnswerSections(items: List<MessageAnswerSectionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAnswerSectionCitations(items: List<AnswerSectionCitationEntity>)
+
     @Transaction
-    suspend fun saveConversationExchange(conversation: ConversationEntity, userMessage: ConversationMessageEntity, assistantMessage: ConversationMessageEntity, citations: List<MessageCitationEntity>) {
+    suspend fun saveConversationExchange(conversation: ConversationEntity, userMessage: ConversationMessageEntity, assistantMessage: ConversationMessageEntity, citations: List<MessageCitationEntity>, sections: List<MessageAnswerSectionEntity>, sectionCitations: List<AnswerSectionCitationEntity>) {
         upsertConversation(conversation)
         upsertConversationMessage(userMessage)
         upsertConversationMessage(assistantMessage)
         if (citations.isNotEmpty()) upsertMessageCitations(citations)
+        if (sections.isNotEmpty()) upsertAnswerSections(sections)
+        if (sectionCitations.isNotEmpty()) upsertAnswerSectionCitations(sectionCitations)
     }
 
     @Query("DELETE FROM evidence_chunks WHERE id IN (:ids)")

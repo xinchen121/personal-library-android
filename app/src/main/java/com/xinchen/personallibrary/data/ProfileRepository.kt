@@ -11,7 +11,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class AnswerCitation(val citationId: String, val reason: String)
-data class GroundedAnswer(val answer: String, val uncertainty: String, val citations: List<AnswerCitation>)
+data class AnswerPoint(val statement: String, val citations: List<AnswerCitation>)
+data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPoint>, val counterEvidence: List<AnswerPoint>, val uncertainty: String) {
+    val answer: String get() = directAnswer
+    val citations: List<AnswerCitation> get() = (keyPoints + counterEvidence).flatMap(AnswerPoint::citations).distinctBy(AnswerCitation::citationId)
+}
 
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
     companion object { private const val BATCH_SIZE = 80 }
@@ -65,13 +69,22 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
             .put("recentMessages", JSONArray(dao.getRecentConversationMessages(12).reversed().map { JSONObject().put("role", it.role.lowercase()).put("content", it.content) }))
         val response = postJson(workerUrl.trimEnd('/') + "/v1/answer", authorization, payload)
         val validIds = hits.mapTo(hashSetOf(), ::hitId)
-        val citations = response.optJSONArray("citations") ?: JSONArray()
-        val parsed = (0 until citations.length()).mapNotNull { index ->
-            val item = citations.optJSONObject(index) ?: return@mapNotNull null
-            val id = item.optString("evidenceId")
-            id.takeIf { it in validIds }?.let { AnswerCitation(it, item.optString("reason")) }
-        }.distinctBy(AnswerCitation::citationId)
-        return GroundedAnswer(response.optString("answer"), response.optString("uncertainty", "HIGH"), parsed)
+        fun points(name: String): List<AnswerPoint> {
+            val items = response.optJSONArray(name) ?: JSONArray()
+            return (0 until items.length()).mapNotNull { index ->
+                val item = items.optJSONObject(index) ?: return@mapNotNull null
+                val statement = item.optString("statement").trim()
+                if (statement.isBlank()) return@mapNotNull null
+                val refs = item.optJSONArray("citations") ?: JSONArray()
+                val citations = (0 until refs.length()).mapNotNull { refIndex ->
+                    val ref = refs.optJSONObject(refIndex) ?: return@mapNotNull null
+                    val id = ref.optString("evidenceId")
+                    id.takeIf { it in validIds }?.let { AnswerCitation(it, ref.optString("reason")) }
+                }.distinctBy(AnswerCitation::citationId)
+                AnswerPoint(statement, citations)
+            }
+        }
+        return GroundedAnswer(response.optString("directAnswer").ifBlank { response.optString("answer") }, points("keyPoints"), points("counterEvidence"), response.optString("uncertainty", "HIGH"))
     }
 
     private fun hitId(hit: LayeredSemanticHit) = "${hit.ownerType}:${hit.ownerId}"

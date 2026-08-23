@@ -173,6 +173,12 @@ data class MessageCitationView(
     val contentSnapshot: String,
 )
 
+@Entity(tableName = "message_answer_sections", primaryKeys = ["messageId", "sectionType", "ordinal"], indices = [Index("messageId")])
+data class MessageAnswerSectionEntity(val messageId: String, val sectionType: String, val ordinal: Int, val content: String)
+
+@Entity(tableName = "answer_section_citations", primaryKeys = ["messageId", "sectionType", "ordinal", "citationId"], indices = [Index("messageId")])
+data class AnswerSectionCitationEntity(val messageId: String, val sectionType: String, val ordinal: Int, val citationId: String)
+
 @Entity(tableName = "profile_claims", indices = [Index("layer"), Index("status")])
 data class ProfileClaimEntity(
     @PrimaryKey val id: String,

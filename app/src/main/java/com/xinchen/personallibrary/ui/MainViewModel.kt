@@ -16,6 +16,8 @@ import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
+import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
+import com.xinchen.personallibrary.data.local.AnswerSectionCitationEntity
 import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import com.xinchen.personallibrary.data.remote.AiGateway
@@ -40,7 +42,8 @@ data class Highlight(val id: String, val chapter: String, val text: String, val 
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
 data class CitationCard(val citationId: String, val source: String, val excerpt: String, val reason: String)
-data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList())
+data class AnswerSectionCard(val statement: String, val citations: List<CitationCard>)
+data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList(), val keyPoints: List<AnswerSectionCard> = emptyList(), val counterEvidence: List<AnswerSectionCard> = emptyList(), val uncertainty: String? = null)
 data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
@@ -91,9 +94,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.mainConversation.collect { messages ->
                 _uiState.update { state -> state.copy(chatMessages = messages.map { item ->
                     val message = item.message
-                    ChatMessage(message.id, message.role, message.content, formatDateTime(message.createdAt), item.citations.map { citation ->
+                    val citationCards = item.citations.associate { citation -> citation.citationId to
                         CitationCard(citation.citationId, listOf(citation.bookTitle, citation.chapterTitle).filter(String::isNotBlank).joinToString(" · ").ifBlank { citation.ownerType }, citation.contentSnapshot, citation.reason)
-                    })
+                    }
+                    fun sections(type: String) = item.sections.filter { it.sectionType == type }.sortedBy { it.ordinal }.map { section ->
+                        val ids = item.sectionCitations.filter { it.sectionType == type && it.ordinal == section.ordinal }.map { it.citationId }
+                        AnswerSectionCard(section.content, ids.mapNotNull(citationCards::get))
+                    }
+                    ChatMessage(message.id, message.role, message.content, formatDateTime(message.createdAt), citationCards.values.toList(), sections("KEY_POINT"), sections("COUNTER_EVIDENCE"), sections("UNCERTAINTY").firstOrNull()?.statement)
                 }) }
             }
         }
@@ -261,7 +269,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 val citations = groundedAnswer.citations.mapIndexedNotNull { index, citation -> selectedById[citation.citationId]?.let { hit ->
                                     MessageCitationEntity(assistantMessageId, citation.citationId, hit.ownerType, hit.ownerId, citation.reason, index, hit.bookTitle, hit.chapterTitle, hit.content)
                                 } }
-                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, now)
+                                val sections = buildList {
+                                    groundedAnswer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "KEY_POINT", index, point.statement)) }
+                                    groundedAnswer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "COUNTER_EVIDENCE", index, point.statement)) }
+                                    add(MessageAnswerSectionEntity(assistantMessageId, "UNCERTAINTY", 0, groundedAnswer.uncertainty))
+                                }
+                                val sectionLinks = buildList {
+                                    groundedAnswer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "KEY_POINT", index, it.citationId)) } }
+                                    groundedAnswer.counterEvidence.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "COUNTER_EVIDENCE", index, it.citationId)) } }
+                                }
+                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, sections, sectionLinks, now)
                                 launch {
                                     runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
                                     generateTimeline(force = true, notify = false)
