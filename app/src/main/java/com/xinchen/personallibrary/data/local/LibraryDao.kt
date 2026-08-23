@@ -54,6 +54,24 @@ interface LibraryDao {
     @Query("SELECT c.* FROM message_citations c JOIN conversation_messages m ON m.id = c.messageId WHERE m.conversationId = :conversationId ORDER BY c.ordinal")
     fun observeMessageCitations(conversationId: String): Flow<List<MessageCitationView>>
 
+    @Query("SELECT * FROM message_citations WHERE citationId = :citationId ORDER BY ordinal LIMIT 1")
+    suspend fun getMessageCitation(citationId: String): MessageCitationEntity?
+
+    @Query("SELECT * FROM evidence_chunks WHERE id = :id LIMIT 1")
+    suspend fun getEvidenceChunk(id: Long): EvidenceChunkEntity?
+
+    @Query("SELECT e.* FROM cognitive_evidence c JOIN evidence_chunks e ON e.id = c.evidenceChunkId WHERE c.cognitiveRecordId = :recordId ORDER BY e.createdAt")
+    suspend fun getEvidenceForCognitive(recordId: String): List<EvidenceChunkEntity>
+
+    @Query("SELECT e.* FROM profile_evidence p JOIN evidence_chunks e ON e.id = p.evidenceChunkId WHERE p.profileClaimId = :claimId ORDER BY e.createdAt")
+    suspend fun getEvidenceForProfile(claimId: String): List<EvidenceChunkEntity>
+
+    @Query("SELECT * FROM cognitive_records WHERE id = :id LIMIT 1")
+    suspend fun getCognitiveRecord(id: String): CognitiveRecordEntity?
+
+    @Query("SELECT * FROM profile_claims WHERE id = :id LIMIT 1")
+    suspend fun getProfileClaim(id: String): ProfileClaimEntity?
+
     @Query("SELECT * FROM evidence_chunks")
     suspend fun getAllEvidenceChunks(): List<EvidenceChunkEntity>
 

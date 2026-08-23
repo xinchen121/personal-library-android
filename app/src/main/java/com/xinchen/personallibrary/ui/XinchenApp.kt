@@ -120,7 +120,8 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
         }
@@ -410,7 +411,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
         if (messages.isEmpty() && pendingMessage == null) {
@@ -421,7 +422,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
                 }
             }
         }
-        messages.takeLast(20).forEach { ChatBubble(it.role, it.content, it.date, it.citations) }
+        messages.takeLast(20).forEach { ChatBubble(it.role, it.content, it.date, it.citations, onCitationClick) }
         pendingMessage?.let { ChatBubble("USER", it, "正在发送") }
         if (answering) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -445,7 +446,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
 }
 
 @Composable
-private fun ChatBubble(role: String, content: String, meta: String, citations: List<CitationCard> = emptyList()) {
+private fun ChatBubble(role: String, content: String, meta: String, citations: List<CitationCard> = emptyList(), onCitationClick: (String) -> Unit = {}) {
     val user = role == "USER"
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         Card(Modifier.fillMaxWidth(0.86f), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (user) Ink else Color.White)) {
@@ -456,7 +457,7 @@ private fun ChatBubble(role: String, content: String, meta: String, citations: L
                 if (!user && citations.isNotEmpty()) {
                     Text("依据", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                     citations.forEach { citation ->
-                        Card(Modifier.fillMaxWidth().padding(top = 7.dp), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F3EE))) {
+                        Card(Modifier.fillMaxWidth().padding(top = 7.dp).clickable { onCitationClick(citation.citationId) }, shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F3EE))) {
                             Column(Modifier.padding(11.dp)) {
                                 Text(citation.source, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(citation.excerpt, color = Ink, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
@@ -464,6 +465,39 @@ private fun ChatBubble(role: String, content: String, meta: String, citations: L
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CitationDetailScreen(detail: com.xinchen.personallibrary.data.CitationDetail?, loading: Boolean, onBack: () -> Unit) = Page("本地证据详情", "引用依据", "引用内容完全来自手机本地数据库；AI 不能修改这里的原始证据。") {
+    Text("← 返回对话", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onBack() })
+    if (loading) {
+        Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Gold)
+            Text("正在读取本地证据…", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
+        }
+    } else if (detail == null) {
+        Text("没有找到这条证据。", color = Muted, modifier = Modifier.padding(top = 24.dp))
+    } else {
+        Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+            Column(Modifier.padding(17.dp)) {
+                Text(when (detail.kind) { "PROFILE" -> "长期画像"; "COGNITIVE" -> "认知结论"; else -> "原始证据" }, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(detail.title, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
+                if (detail.reason.isNotBlank()) Text("引用原因：${detail.reason}", color = Color(0xFFCBD5DF), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+                if (detail.isSnapshotFallback) Text("原片段已变化，当前显示回答生成时保存的本地快照。", color = Color(0xFFFFD98A), fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+            }
+        }
+        SectionTitle(if (detail.evidence.size > 1) "支持证据 · ${detail.evidence.size} 条" else "原始内容")
+        detail.evidence.forEach { item ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(15.dp)) {
+                    Text(item.source, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if (item.date.isNotBlank()) Text(item.date, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                    Text(item.content, color = Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 8.dp))
+                    if (item.sourceType == "highlight") Text("书中陈述，不代表你认同", color = Color(0xFF9B6C2E), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }

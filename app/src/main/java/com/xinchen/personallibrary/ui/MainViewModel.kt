@@ -7,6 +7,8 @@ import com.xinchen.personallibrary.data.LibraryRepository
 import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
 import com.xinchen.personallibrary.data.AiModels
+import com.xinchen.personallibrary.data.CitationDetail
+import com.xinchen.personallibrary.data.CitationRepository
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.RetrievalPolicy
@@ -49,6 +51,7 @@ data class MainUiState(
     val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false,
     val aiError: String? = null,
     val chatMessages: List<ChatMessage> = emptyList(), val pendingUserMessage: String? = null,
+    val selectedCitation: CitationDetail? = null, val isCitationLoading: Boolean = false,
     val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
@@ -61,6 +64,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val embeddingRepository = EmbeddingRepository(dao, EmbeddingGateway.create())
     private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
     private val profileRepository = ProfileRepository(dao, AiGateway.create())
+    private val citationRepository = CitationRepository(dao)
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val apiKeyStore = ApiKeyStore(application)
@@ -122,6 +126,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun consumeMessage() { _uiState.update { it.copy(saveMessage = null) } }
+
+    fun selectCitation(citationId: String) {
+        _uiState.update { it.copy(selectedCitation = null, isCitationLoading = true) }
+        viewModelScope.launch {
+            runCatching { citationRepository.resolve(citationId) }
+                .onSuccess { detail -> _uiState.update { it.copy(selectedCitation = detail, isCitationLoading = false, saveMessage = if (detail == null) "没有找到这条本地证据" else it.saveMessage) } }
+                .onFailure { error -> _uiState.update { it.copy(isCitationLoading = false, saveMessage = "证据读取失败：${error.message ?: "未知错误"}") } }
+        }
+    }
 
     fun connectAndTestWeRead(apiKey: String) {
         viewModelScope.launch {
