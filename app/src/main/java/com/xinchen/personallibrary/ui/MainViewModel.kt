@@ -441,7 +441,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (workerUrl.isBlank() || _uiState.value.isTimelineLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isTimelineLoading = true) }
-            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), force, selectedModelId()) }
+            runCatching {
+                profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
+                timelineRepository.generate(workerUrl, workerAuthorization(), force, selectedModelId())
+            }
                 .onSuccess { count ->
                     _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
                 }

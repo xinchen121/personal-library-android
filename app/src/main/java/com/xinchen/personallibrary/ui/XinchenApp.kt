@@ -561,20 +561,39 @@ private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType)
 private fun uncertaintyLabel(value: String?): String = "不确定性：" + when (value) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }
 
 @Composable
-private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> Unit) = Page("系统如何认识你", "长期画像", "每条画像都可以查看依据、确认、拒绝或删除；书中内容不会自动代表你的观点。") {
-    if (profiles.isEmpty()) Text("目前还没有形成长期画像。记录个人想法或完成几次对话后，系统会基于明确证据生成候选。", color = Muted, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 22.dp))
-    profiles.forEach { profile ->
+private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> Unit) = Page("系统如何认识你", "长期画像", "长期画像是一段综合描述；事实和观点分别作为可核对的形成依据。") {
+    val narrative = profiles.firstOrNull { it.layer == "NARRATIVE" && it.status != "REJECTED" }
+    val facts = profiles.filter { it.layer == "FACT" }
+    val opinions = profiles.filter { it.layer == "OPINION" }
+    if (narrative == null) Text("长期画像仍在形成中。生成或重新生成时间轴时，系统会先根据你的明确表达创建或更新画像。", color = Muted, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 22.dp))
+    narrative?.let { profile ->
+        Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("综合画像", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(profile.statement, color = Color.White, fontSize = 17.sp, lineHeight = 28.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("更新于 ${profile.updatedAt}", color = Color(0xFFCBD5DF), fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+    fun label(profile: ProfileCard) = if (profile.layer == "FACT") "事实依据" else "观点与偏好依据"
+    @Composable fun EvidenceGroup(title: String, items: List<ProfileCard>) {
+        if (items.isEmpty()) return
+        SectionTitle(title)
+        items.forEach { profile ->
         Card(Modifier.fillMaxWidth().padding(top = 12.dp).clickable { onOpen(profile) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (profile.layer == "FACT") "事实" else "观点与偏好", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(label(profile), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(profileStatus(profile.status), color = if (profile.status == "CONFIRMED") Color(0xFF2E7D58) else Muted, fontSize = 11.sp)
                 }
                 Text(profile.statement, color = Ink, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("置信度 ${(profile.confidence * 100).toInt()}% · 更新于 ${profile.updatedAt}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
+        }
     }
+    EvidenceGroup("事实依据 · ${facts.size}", facts)
+    EvidenceGroup("观点与偏好依据 · ${opinions.size}", opinions)
 }
 
 @Composable

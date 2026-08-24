@@ -18,7 +18,10 @@ data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPo
 }
 
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
-    companion object { private const val BATCH_SIZE = 80 }
+    companion object {
+        private const val BATCH_SIZE = 80
+        const val NARRATIVE_ID = "profile_narrative_v1"
+    }
     val claims = dao.observeProfileClaims()
 
     suspend fun evidenceFor(claimId: String) = dao.getEvidenceForProfile(claimId)
@@ -38,14 +41,38 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
                     .put("bookTitle", item.bookTitle).put("chapterTitle", item.chapterTitle).put("content", item.content)
             }))
             val path = if (initialized) "/v1/profile/update" else "/v1/profile/bootstrap"
-            if (initialized) payload.put("existingClaims", JSONArray(dao.getActiveProfileClaims().take(80).map { claimJson(it) }))
+            if (initialized) payload.put("existingClaims", JSONArray(dao.getActiveProfileClaims().filter { it.layer != "NARRATIVE" }.take(80).map { claimJson(it) }))
             val response = postJson(workerUrl.trimEnd('/') + path, authorization, payload)
             applyClaims(response.optJSONArray("claims") ?: JSONArray(), evidence.mapTo(hashSetOf()) { it.id })
             dao.markProfileSources(evidence.map { ProfileSourceStateEntity(it.id, it.contentHash) })
             dao.putSyncState(SyncStateEntity("profile_initialized", "1"))
             updated += evidence.size
         }
+        synthesizeNarrative(workerUrl, authorization, modelProvider)
         return updated
+    }
+
+    private suspend fun synthesizeNarrative(workerUrl: String, authorization: String?, modelProvider: String) {
+        val claims = dao.getActiveProfileClaims().filter { it.layer != "NARRATIVE" }.take(80)
+        if (claims.isEmpty()) return
+        val payload = JSONObject()
+            .put("modelProvider", modelProvider)
+            .put("claims", JSONArray(claims.map(::claimJson)))
+        val response = postJson(workerUrl.trimEnd('/') + "/v1/profile/synthesize", authorization, payload)
+        val description = response.optString("description").trim()
+        if (description.isBlank()) return
+        val previous = dao.getProfileClaim(NARRATIVE_ID)
+        dao.upsertProfileClaim(
+            ProfileClaimEntity(
+                id = NARRATIVE_ID,
+                statement = description,
+                layer = "NARRATIVE",
+                status = "CONFIRMED",
+                confidence = response.optDouble("confidence", 0.5).toFloat(),
+                contentHash = hash(description),
+                createdAt = previous?.createdAt ?: System.currentTimeMillis(),
+            )
+        )
     }
 
     suspend fun rerank(workerUrl: String, query: String, candidates: List<LayeredSemanticHit>, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): List<LayeredSemanticHit> {
