@@ -3,6 +3,7 @@ package com.xinchen.personallibrary.data
 import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.ConversationEntity
 import com.xinchen.personallibrary.data.local.ConversationMessageEntity
+import com.xinchen.personallibrary.data.local.ConversationSummaryEntity
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.local.MessageCitationView
 import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
@@ -15,22 +16,53 @@ import com.xinchen.personallibrary.data.local.ThoughtEntity
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class SyncResult(val bookCount: Int, val highlightCount: Int, val reflectionCount: Int)
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryRepository(private val dao: LibraryDao, private val gateway: WeReadGateway) {
     private val analysisIndexer = LocalAnalysisIndexer(dao)
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
     val analysisChunkCount: Flow<Int> = dao.observeEvidenceChunkCount()
     data class ConversationItem(val message: ConversationMessageEntity, val citations: List<MessageCitationView>, val sections: List<MessageAnswerSectionEntity>, val sectionCitations: List<AnswerSectionCitationEntity>)
-    val mainConversation: Flow<List<ConversationItem>> = combine(dao.observeConversationMessages("main"), dao.observeMessageCitations("main"), dao.observeAnswerSections("main"), dao.observeAnswerSectionCitations("main")) { messages, citations, sections, links ->
-        val byMessage = citations.groupBy(MessageCitationView::messageId)
-        val sectionsByMessage = sections.groupBy(MessageAnswerSectionEntity::messageId)
-        val linksByMessage = links.groupBy(AnswerSectionCitationEntity::messageId)
-        messages.map { ConversationItem(it, byMessage[it.id].orEmpty(), sectionsByMessage[it.id].orEmpty(), linksByMessage[it.id].orEmpty()) }
+    private val activeConversationId = MutableStateFlow("main")
+    val mainConversation: Flow<List<ConversationItem>> = activeConversationId.flatMapLatest { conversationId ->
+        combine(dao.observeConversationMessages(conversationId), dao.observeMessageCitations(conversationId), dao.observeAnswerSections(conversationId), dao.observeAnswerSectionCitations(conversationId)) { messages, citations, sections, links ->
+            val byMessage = citations.groupBy(MessageCitationView::messageId)
+            val sectionsByMessage = sections.groupBy(MessageAnswerSectionEntity::messageId)
+            val linksByMessage = links.groupBy(AnswerSectionCitationEntity::messageId)
+            messages.map { ConversationItem(it, byMessage[it.id].orEmpty(), sectionsByMessage[it.id].orEmpty(), linksByMessage[it.id].orEmpty()) }
+        }
+    }
+
+    fun currentConversationId(): String = activeConversationId.value
+    suspend fun restoreConversation() {
+        dao.getSyncState("active_conversation_id")?.takeIf(String::isNotBlank)?.let { activeConversationId.value = it }
+    }
+    suspend fun endConversation(): ConversationSummaryEntity? {
+        val id = activeConversationId.value
+        val messages = dao.getConversationMessages(id)
+        if (messages.isEmpty()) return null
+        val userMessages = messages.filter { it.role == "USER" }
+        val assistantMessages = messages.filter { it.role == "ASSISTANT" }
+        val title = userMessages.firstOrNull()?.content?.take(30).orEmpty().ifBlank { "AI 对话" }
+        val keyPoints = userMessages.takeLast(4).joinToString("\n") { "用户询问：${it.content.take(160)}" }
+        val summary = buildString {
+            append("本轮围绕“").append(title).append("”展开，共 ").append(messages.size).append(" 条消息。")
+            assistantMessages.lastOrNull()?.content?.takeIf(String::isNotBlank)?.let { append(" 最近结论：").append(it.take(500)) }
+        }
+        val item = ConversationSummaryEntity(id, title, summary, keyPoints, "", messages.size)
+        dao.upsertConversationSummary(item)
+        val nextId = java.util.UUID.randomUUID().toString()
+        dao.putSyncState(SyncStateEntity("active_conversation_id", nextId))
+        activeConversationId.value = nextId
+        rebuildAnalysisIndex()
+        return item
     }
 
     suspend fun addLocalBook(uri: String, title: String) = dao.upsertBooks(listOf(BookEntity("local:$uri", "local", title, localUri = uri)))

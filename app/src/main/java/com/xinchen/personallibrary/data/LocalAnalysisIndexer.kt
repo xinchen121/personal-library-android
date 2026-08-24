@@ -69,6 +69,10 @@ class LocalAnalysisIndexer(private val dao: LibraryDao) {
                     )
                 }
             }
+            dao.getAllConversationSummaries().forEach { summary ->
+                val content = listOf(summary.summary, summary.keyPoints, summary.openItems).filter(String::isNotBlank).joinToString("\n")
+                add(Draft(evidence("conversation_summary", summary.conversationId, null, "对话摘要", summary.title, content, summary.createdAt)))
+            }
         }
 
         val storedEvidence = mergeEvidence(drafts.map(Draft::evidence))

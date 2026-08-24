@@ -36,6 +36,15 @@ interface LibraryDao {
     @Query("SELECT * FROM conversation_messages ORDER BY createdAt")
     suspend fun getAllConversationMessages(): List<ConversationMessageEntity>
 
+    @Query("SELECT * FROM conversation_messages WHERE conversationId = :conversationId ORDER BY createdAt")
+    suspend fun getConversationMessages(conversationId: String): List<ConversationMessageEntity>
+
+    @Query("SELECT * FROM conversation_summaries")
+    suspend fun getAllConversationSummaries(): List<ConversationSummaryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConversationSummary(item: ConversationSummaryEntity)
+
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
     suspend fun getConversation(id: String): ConversationEntity?
 

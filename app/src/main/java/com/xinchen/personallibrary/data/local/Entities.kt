@@ -148,6 +148,17 @@ data class ConversationMessageEntity(
     val createdAt: Long,
 )
 
+@Entity(tableName = "conversation_summaries")
+data class ConversationSummaryEntity(
+    @PrimaryKey val conversationId: String,
+    val title: String,
+    val summary: String,
+    val keyPoints: String,
+    val openItems: String,
+    val messageCount: Int,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "message_citations", primaryKeys = ["messageId", "citationId"], indices = [Index("messageId")])
 data class MessageCitationEntity(
     val messageId: String,

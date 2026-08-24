@@ -120,7 +120,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
@@ -413,7 +413,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
         if (messages.isEmpty() && pendingMessage == null) {
@@ -442,6 +442,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
             }
         }
         if (hasTrace) Text("查看本次检索与发送内容  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
+        if (messages.isNotEmpty()) Text("结束本轮并沉淀到知识库  →", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 13.dp).clickable { onEndConversation() })
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
         Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && embeddedCount > 0 && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送给 $modelName") }
     }

@@ -92,6 +92,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             apiKeyStore.saveAiWorkerToken(BuildConfig.FRIEND_APP_AUTH_TOKEN)
         }
         viewModelScope.launch {
+            repository.restoreConversation()
+        }
+        viewModelScope.launch {
             combine(repository.books, repository.thoughts, repository.analysisChunkCount) { books, thoughts, count ->
                 val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount) }
                 val mappedThoughts = thoughts.map { Thought(it.id, it.content, it.source, it.mood, formatDate(it.createdAt)) }
@@ -346,7 +349,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     groundedAnswer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "KEY_POINT", index, it.citationId)) } }
                                     groundedAnswer.counterEvidence.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "COUNTER_EVIDENCE", index, it.citationId)) } }
                                 }
-                                repository.saveConversationExchange("main", UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, sections, sectionLinks, now)
+                                repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, sections, sectionLinks, now)
                                 launch {
                                     runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
                                     generateTimeline(force = true, notify = false)
@@ -363,6 +366,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     Log.e("XinchenAi", "Local semantic retrieval failed", error)
                     _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
                 }
+        }
+    }
+
+    fun endConversation() {
+        if (_uiState.value.isAnswering) return message("请等待当前回答完成")
+        viewModelScope.launch {
+            runCatching { repository.endConversation() }
+                .onSuccess { summary ->
+                    _uiState.update { it.copy(aiAnswer = null, aiError = null, retrievalTrace = emptyList(), saveMessage = if (summary == null) "当前没有需要沉淀的对话" else "本轮对话已沉淀到知识库") }
+                    if (summary != null) {
+                        profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization(), selectedModelId())
+                        generateEmbeddings()
+                    }
+                }
+                .onFailure { error -> message("结束对话失败：${error.message ?: "未知错误"}") }
         }
     }
 
