@@ -47,6 +47,15 @@ object ToolKnowledgeCatalog {
 限制：同义表达应改用语义检索。""",
         ),
         ToolKnowledge(
+            id = "count_keyword_occurrences",
+            name = "统计关键词出现次数",
+            description = """用途：在原始划线、书籍想法和个人记录中精确统计关键词出现次数。
+触发条件：问题同时包含多少次、几次等数量意图和出现、提到、包含等内容检索意图。
+输出：关键词总出现次数、命中的原始记录数量和最多十二条引用证据。
+副作用：无，只读。
+限制：基于原始记录统计，不对分块索引计数，避免重叠分块造成重复。""",
+        ),
+        ToolKnowledge(
             id = "get_long_term_profile",
             name = "读取长期画像",
             description = """用途：读取综合长期画像和主要形成依据。

@@ -46,4 +46,18 @@ class AgentPlannerTest {
     @Test fun leavesSynthesisQuestionForRagAndModel() = assertNull(
         AgentPlanner.plan("为什么我最近的关注主题发生了变化"),
     )
+
+    @Test fun contentQuestionDoesNotBecomePlainBookList() = assertEquals(
+        "keyword_search",
+        AgentPlanner.plan("哪些书提到自由")!!.calls.single().toolId,
+    )
+
+    @Test fun occurrenceCountDoesNotBecomeLibraryStats() = assertEquals(
+        "count_keyword_occurrences",
+        AgentPlanner.plan("书里的“自由”出现多少次")!!.calls.single().toolId,
+    )
+
+    @Test fun generalKnowledgeStillFallsThroughToModelPath() = assertNull(
+        AgentPlanner.plan("牛顿第二定律是什么"),
+    )
 }

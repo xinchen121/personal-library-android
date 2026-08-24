@@ -47,6 +47,7 @@ data class AgentPlan(
 object AgentPlanner {
     private val countCues = listOf("多少", "几本", "几条", "数量", "统计", "总共", "合计", "最多", "最少")
     private val libraryCues = listOf("书", "笔记", "划线", "想法", "书评", "书架")
+    private val contentSearchCues = listOf("提到", "谈到", "写到", "出现", "包含", "关于", "涉及")
 
     fun plan(input: String): AgentPlan? {
         val query = input.trim()
@@ -56,6 +57,12 @@ object AgentPlanner {
         if (listOf("生成时间轴", "更新时间轴", "刷新时间轴", "重新生成时间轴").any(query::contains)) return plan("generate_timeline", query, "明确要求重新生成思想时间轴")
         if (listOf("重建向量", "更新向量", "重建检索", "更新检索数据").any(query::contains)) return plan("rebuild_embeddings", query, "明确要求重建本地向量")
         if (query.contains("切换") && listOf("小米", "MiMo", "DeepSeek", "GLM", "GPT", "Claude").any(query::contains)) return plan("switch_ai_model", query, "明确要求切换 AI 模型")
+        if (countCues.any(query::contains) && contentSearchCues.any(query::contains)) {
+            return plan("count_keyword_occurrences", extractKeyword(query), "明确统计关键词在本地内容中的出现次数")
+        }
+        if (contentSearchCues.any(query::contains) && listOf("哪些书", "哪本书", "什么书").any(query::contains)) {
+            return plan("keyword_search", extractKeyword(query), "明确查找包含某个关键词的书籍内容")
+        }
         if (query.contains('《') && query.contains('》') && countCues.any(query::contains) && listOf("笔记", "划线", "想法", "书评", "进度").any(query::contains)) {
             return plan("get_book_stats", query, "明确指定书籍的精确统计问题")
         }
@@ -92,7 +99,7 @@ object AgentPlanner {
 
     internal fun extractKeyword(query: String): String {
         Regex("[“\"《]([^”\"》]{2,})[”\"》]").find(query)?.groupValues?.getOrNull(1)?.let { return it }
-        return query.replace(Regex("(请|帮我|在|本地|知识库|笔记|里|中|找出|查找|搜索|找到|所有|提到|的|内容|原文)"), " ")
+        return query.replace(Regex("(请|帮我|在|本地|知识库|笔记|里|中|找出|查找|搜索|找到|所有|哪些书|哪本书|什么书|提到|谈到|写到|出现|包含|关于|涉及|多少次|几次|次数|的|内容|原文)"), " ")
             .replace(Regex("[，。！？?、\\s]+"), " ").trim().split(' ').maxByOrNull(String::length).orEmpty().ifBlank { query }
     }
 }
@@ -105,6 +112,7 @@ class LocalToolExecutor(private val dao: LibraryDao) {
         "get_book_stats" -> bookStats(call)
         "get_book_notes" -> bookNotes(call)
         "keyword_search" -> keywordSearch(call)
+        "count_keyword_occurrences" -> countKeywordOccurrences(call)
         "get_long_term_profile" -> longTermProfile(call)
         "search_conversations" -> conversations(call)
         "get_timeline" -> timeline(call)
@@ -193,6 +201,24 @@ class LocalToolExecutor(private val dao: LibraryDao) {
         return ToolExecutionResult(call.toolId, content, evidence = hits.map(::toolEvidence))
     }
 
+    private suspend fun countKeywordOccurrences(call: ToolCall): ToolExecutionResult {
+        val keyword = call.arguments["query"].orEmpty().trim()
+        if (keyword.isBlank()) return ToolExecutionResult(call.toolId, "请告诉我要统计的关键词。")
+        val contents = buildList {
+            addAll(dao.getAllHighlights().map { it.text })
+            addAll(dao.getAllReflections().map { it.content })
+            addAll(dao.getAllThoughts().map { it.content })
+        }
+        val matchedRecords = contents.filter { it.contains(keyword, ignoreCase = true) }
+        val occurrences = matchedRecords.sumOf { content -> countOccurrences(content, keyword) }
+        val hits = dao.searchEvidenceByKeyword(keyword, 12).filter { it.sourceType != "tool_doc" }.distinctBy { it.sourceType to it.sourceId.substringBeforeLast(':') }
+        return ToolExecutionResult(
+            call.toolId,
+            if (occurrences == 0) "关键词“$keyword”没有出现在当前本地笔记中。" else "关键词“$keyword”在当前本地笔记中共出现 $occurrences 次，分布在 ${matchedRecords.size} 条原始记录里。",
+            evidence = hits.map(::toolEvidence),
+        )
+    }
+
     private suspend fun longTermProfile(call: ToolCall): ToolExecutionResult {
         val claims = dao.getActiveProfileClaims()
         val narrative = claims.firstOrNull { it.layer == "NARRATIVE" }
@@ -235,5 +261,16 @@ class LocalToolExecutor(private val dao: LibraryDao) {
     }
 
     private fun toolEvidence(item: EvidenceChunkEntity) = ToolEvidence(item.id.toString(), item.bookTitle, item.chapterTitle, item.content)
+    private fun countOccurrences(content: String, keyword: String): Int {
+        if (keyword.isBlank()) return 0
+        var count = 0
+        var start = 0
+        while (true) {
+            val index = content.indexOf(keyword, start, ignoreCase = true)
+            if (index < 0) return count
+            count++
+            start = index + keyword.length
+        }
+    }
     private fun date(raw: Long): String = Instant.ofEpochSecond(if (raw > 10_000_000_000L) raw / 1000 else raw).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 }

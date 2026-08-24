@@ -9,6 +9,7 @@ object ToolRegistry {
         ToolDefinition("get_book_stats", "单书统计", "读取指定书籍的进度和笔记数量"),
         ToolDefinition("get_book_notes", "读取书籍笔记", "按书籍读取划线和用户想法"),
         ToolDefinition("keyword_search", "关键词检索", "在本地原文、书名和章节中进行精确检索"),
+        ToolDefinition("count_keyword_occurrences", "统计关键词次数", "精确统计关键词在原始笔记中的出现次数"),
         ToolDefinition("semantic_search", "语义检索", "查找含义相关但措辞不同的本地内容"),
         ToolDefinition("get_long_term_profile", "读取长期画像", "读取综合画像及其形成依据"),
         ToolDefinition("search_conversations", "检索历史对话", "读取已经沉淀的对话摘要"),
