@@ -87,8 +87,11 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM evidence_chunks")
     suspend fun getEvidenceChunkCount(): Int
 
-    @Query("SELECT e.* FROM evidence_chunks e LEFT JOIN profile_source_state s ON s.evidenceChunkId = e.id WHERE s.evidenceChunkId IS NULL OR s.contentHash != e.contentHash ORDER BY e.id LIMIT :limit")
+    @Query("SELECT e.* FROM evidence_chunks e LEFT JOIN profile_source_state s ON s.evidenceChunkId = e.id WHERE e.sourceType != 'tool_doc' AND (s.evidenceChunkId IS NULL OR s.contentHash != e.contentHash) ORDER BY e.id LIMIT :limit")
     suspend fun getEvidenceNeedingProfile(limit: Int): List<EvidenceChunkEntity>
+
+    @Query("SELECT * FROM evidence_chunks WHERE sourceType = 'tool_doc' AND (normalizedContent LIKE '%' || :query || '%' OR chapterTitle LIKE '%' || :query || '%') ORDER BY chapterTitle LIMIT :limit")
+    suspend fun searchToolKnowledge(query: String, limit: Int = 10): List<EvidenceChunkEntity>
 
     @Query("SELECT * FROM profile_claims WHERE status != 'REJECTED' ORDER BY confidence DESC")
     suspend fun getActiveProfileClaims(): List<ProfileClaimEntity>
@@ -200,7 +203,7 @@ interface LibraryDao {
     @Query("""
         SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content,
                e.contentHash AS contentHash, e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle,
-               'EVIDENCE' AS layer, 'CONFIRMED' AS status
+               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' ELSE 'EVIDENCE' END AS layer, 'CONFIRMED' AS status
         FROM evidence_chunks e
         LEFT JOIN embedding_records v ON v.ownerType = 'EVIDENCE' AND v.ownerId = CAST(e.id AS TEXT) AND v.modelName = :model
         WHERE v.ownerId IS NULL OR v.contentHash != e.contentHash
@@ -224,7 +227,8 @@ interface LibraryDao {
 
     @Query("""
         SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content,
-               e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle, 'EVIDENCE' AS layer,
+               e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle,
+               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' ELSE 'EVIDENCE' END AS layer,
                'CONFIRMED' AS status, v.vector AS vector
         FROM evidence_chunks e
         JOIN embedding_records v ON v.ownerType = 'EVIDENCE' AND v.ownerId = CAST(e.id AS TEXT) AND v.modelName = :model AND v.contentHash = e.contentHash

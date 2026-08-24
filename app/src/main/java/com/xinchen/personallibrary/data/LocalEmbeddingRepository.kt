@@ -54,7 +54,11 @@ class LocalEmbeddingRepository(private val dao: LibraryDao) : Closeable {
         val queryVector = load(modelPath, tokenizerPath)
             .getEmbeddings(request(listOf(query.take(MAX_INPUT_CHARS)), EmbedData.TaskType.RETRIEVAL_QUERY)).get().toFloatArray()
         dao.getEmbeddedSearchItems(MODEL)
-            .mapNotNull { item -> runCatching { LayeredSemanticHit(item.ownerType, item.ownerId, item.content, item.bookTitle, item.chapterTitle, item.layer, item.status, VectorCodec.cosineSimilarity(queryVector, VectorCodec.decode(item.vector))) }.getOrNull() }
+            .mapNotNull { item -> runCatching {
+                val semanticScore = VectorCodec.cosineSimilarity(queryVector, VectorCodec.decode(item.vector))
+                val searchableText = listOf(item.bookTitle, item.chapterTitle, item.content).filter(String::isNotBlank).joinToString("\n")
+                LayeredSemanticHit(item.ownerType, item.ownerId, item.content, item.bookTitle, item.chapterTitle, item.layer, item.status, HybridSearchScoring.combine(query, searchableText, semanticScore))
+            }.getOrNull() }
             .sortedByDescending(LayeredSemanticHit::score)
             .take(limit)
     }

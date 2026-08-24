@@ -8,7 +8,7 @@ object RetrievalPolicy {
     private const val ABSOLUTE_MIN_SCORE = 0.30f
     private const val MAX_DROP_FROM_BEST = 0.18f
     private const val MAX_PER_BOOK = 3
-    private val layerLimits = mapOf("OPINION" to 8, "FACT" to 6, "INFERENCE" to 4, "PROFILE" to 6)
+    private val layerLimits = mapOf("OPINION" to 8, "FACT" to 6, "INFERENCE" to 4, "PROFILE" to 6, "TOOL" to 4)
 
     fun candidates(hits: List<LayeredSemanticHit>): List<LayeredSemanticHit> {
         if (hits.isEmpty()) return emptyList()
@@ -47,6 +47,7 @@ object RetrievalPolicy {
 
     private fun evidencePriority(hit: LayeredSemanticHit): Int = when {
         hit.ownerType == "PROFILE" -> 2
+        hit.layer == "TOOL" -> 2
         hit.layer == "OPINION" -> 4
         hit.layer == "FACT" -> 3
         else -> 1

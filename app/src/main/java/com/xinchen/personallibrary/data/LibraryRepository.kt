@@ -62,6 +62,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
         rebuildAnalysisIndex()
     } else dao.getEvidenceChunkCount()
     suspend fun searchAnalysis(query: String) = dao.searchAnalysisChunks(query.trim())
+    suspend fun searchTools(query: String) = dao.searchToolKnowledge(query.trim())
 
     suspend fun testWeReadConnection(apiKey: String) {
         call(apiKey, "/user/notebooks", mapOf("count" to 1))

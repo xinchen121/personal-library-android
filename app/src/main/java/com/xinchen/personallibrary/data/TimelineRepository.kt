@@ -77,7 +77,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
 
     suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): Int {
         if (workerUrl.isBlank() || (!force && dao.getTimelinePeriodCount() > 0)) return 0
-        val allEvidence = dao.getAllEvidenceChunks().filter { it.createdAt > 0 }.sortedBy { normalizeSeconds(it.createdAt) }
+        val allEvidence = dao.getAllEvidenceChunks().filter { it.createdAt > 0 && it.sourceType != "tool_doc" }.sortedBy { normalizeSeconds(it.createdAt) }
         if (allEvidence.isEmpty()) return 0
         val personal = allEvidence.filter { it.sourceType != "highlight" }
         val selected = sampleEvenly(if (personal.size >= 24) personal else allEvidence, MAX_EVIDENCE)

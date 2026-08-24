@@ -29,4 +29,12 @@ class RetrievalPolicyTest {
         assertEquals(8, results.count { it.layer == "OPINION" })
         assertTrue(RetrievalPolicy.fallbackSelection(results).size <= RetrievalPolicy.RERANK_LIMIT)
     }
+
+    @Test fun keepsToolKnowledgeInItsOwnLayerBudget() {
+        val contents = listOf("查询本地书架", "生成思想时间轴", "打开引用原文", "切换人工智能模型", "同步微信读书", "更新长期用户画像", "整理最近聊天消息", "解析文档章节结构")
+        val tools = contents.mapIndexed { index, content ->
+            LayeredSemanticHit("EVIDENCE", "tool-$index", content, "", "", "TOOL", "CONFIRMED", .9f - index / 100f)
+        }
+        assertEquals(4, RetrievalPolicy.candidates(tools).size)
+    }
 }

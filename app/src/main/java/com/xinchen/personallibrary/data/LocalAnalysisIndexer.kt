@@ -8,21 +8,36 @@ import java.security.MessageDigest
 
 class LocalAnalysisIndexer(private val dao: LibraryDao) {
     companion object {
-        const val CHUNK_VERSION = "evidence-v2-160-overlap40"
+        const val CHUNK_VERSION = "evidence-v3-tools-160-overlap40"
         private const val MAX_LENGTH = 160
         private const val OVERLAP = 40
     }
 
     private data class Draft(
         val evidence: EvidenceChunkEntity,
-        val layer: String,
-        val authorType: String,
-        val cognitiveContent: String,
+        val layer: String? = null,
+        val authorType: String? = null,
+        val cognitiveContent: String? = null,
     )
 
     suspend fun rebuild(): Int {
         val books = dao.getAllBooks().associateBy { it.id }
         val drafts = buildList {
+            ToolKnowledgeCatalog.entries.forEach { tool ->
+                add(
+                    Draft(
+                        evidence(
+                            sourceType = "tool_doc",
+                            sourceId = tool.id,
+                            bookId = null,
+                            bookTitle = "系统工具说明",
+                            chapterTitle = tool.name,
+                            content = tool.description,
+                            createdAt = 0,
+                        )
+                    )
+                )
+            }
             dao.getAllHighlights().forEach { item ->
                 split(item.text).forEachIndexed { index, text ->
                     val bookTitle = books[item.bookId]?.title.orEmpty()
@@ -58,17 +73,20 @@ class LocalAnalysisIndexer(private val dao: LibraryDao) {
 
         val storedEvidence = mergeEvidence(drafts.map(Draft::evidence))
         val evidenceByKey = storedEvidence.associateBy { it.sourceType to it.sourceId }
-        val records = drafts.map { draft ->
+        val records = drafts.mapNotNull { draft ->
+            val layer = draft.layer ?: return@mapNotNull null
+            val authorType = draft.authorType ?: return@mapNotNull null
+            val cognitiveContent = draft.cognitiveContent ?: return@mapNotNull null
             val sourceKey = draft.evidence.sourceType to draft.evidence.sourceId
-            val recordId = "${draft.layer.lowercase()}:${draft.evidence.sourceType}:${draft.evidence.sourceId}"
+            val recordId = "${layer.lowercase()}:${draft.evidence.sourceType}:${draft.evidence.sourceId}"
             CognitiveRecordEntity(
                 id = recordId,
-                layer = draft.layer,
-                content = draft.cognitiveContent,
-                normalizedContent = normalize(draft.cognitiveContent),
-                contentHash = hash(normalize(draft.cognitiveContent)),
-                status = if (draft.layer == "INFERENCE") "PENDING" else "CONFIRMED",
-                authorType = draft.authorType,
+                layer = layer,
+                content = cognitiveContent,
+                normalizedContent = normalize(cognitiveContent),
+                contentHash = hash(normalize(cognitiveContent)),
+                status = if (layer == "INFERENCE") "PENDING" else "CONFIRMED",
+                authorType = authorType,
                 sourceType = draft.evidence.sourceType,
                 confidence = 1f,
                 createdAt = draft.evidence.createdAt,
