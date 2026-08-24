@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -64,10 +66,12 @@ import androidx.navigation.compose.rememberNavController
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.AiModels
 
-private val Ink = Color(0xFF20364F)
-private val Cream = Color(0xFFFBF8F1)
-private val Gold = Color(0xFFD9AD55)
-private val Muted = Color(0xFF697583)
+private val Ink = Color(0xFF414969)
+private val Cream = Color(0xFFFAF6E9)
+private val Gold = Color(0xFFB08A62)
+private val Muted = Color(0xFF7E748C)
+private val Line = Color(0xFFE6D4C0)
+private val Faint = Color(0xFFB9A5A8)
 
 private data class Destination(val route: String, val label: String, val symbol: String)
 
@@ -96,7 +100,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         containerColor = Cream,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(containerColor = Color(0xFFFFFCF6)) {
                 destinations.forEach { destination ->
                     NavigationBarItem(
                         selected = currentRoute == destination.route || (destination.route == "ai" && currentRoute == "ai_retrieval"),
@@ -109,13 +113,20 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
                         },
                         icon = { Text(destination.symbol, fontSize = 20.sp) },
                         label = { Text(destination.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Ink,
+                            selectedTextColor = Ink,
+                            indicatorColor = Line,
+                            unselectedIconColor = Faint,
+                            unselectedTextColor = Muted,
+                        ),
                     )
                 }
             }
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
@@ -132,7 +143,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
 
 @Composable
 private fun Page(title: String, eyebrow: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp)) {
         Text(eyebrow.uppercase(), color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text(title, color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
         Text(subtitle, color = Muted, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 5.dp))
@@ -142,25 +153,65 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-private fun HomeScreen(onNavigate: (String) -> Unit) = Page("早上好，新晨", "xinchen · 思想图书馆", "把稍纵即逝的想法，慢慢养成你的精神花园。") {
-    Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("小晨今天很有精神", color = Color.White, fontWeight = FontWeight.Bold); Text("你已经连续记录 6 天。它从你的思考里获得成长。", color = Color(0xFFCBD5DF), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp)) }
-            Pet()
+private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+    val highlights = books.sumOf { it.highlightCount }
+    val reflections = books.sumOf { it.reflectionCount } + thoughts.size
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DashboardMetric("书架", "${books.size}", "本", Modifier.weight(1f))
+        DashboardMetric("划线", "$highlights", "条", Modifier.weight(1f))
+        DashboardMetric("想法", "$reflections", "条", Modifier.weight(1f))
+    }
+    if (books.isNotEmpty()) {
+        SectionTitle("正在阅读 · 书封")
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            books.take(8).forEach { book ->
+                Column(Modifier.width(82.dp).clickable { onNavigate("library") }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.width(72.dp).height(98.dp).background(Ink, RoundedCornerShape(9.dp)).border(1.dp, Line, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                        Text(book.title.take(4), color = Color.White, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(8.dp))
+                    }
+                    Text(book.title, color = Ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 7.dp))
+                    Text("${(book.progress * 100).toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
         }
     }
-    OutlinedTextField("", {}, Modifier.fillMaxWidth().padding(top = 15.dp), placeholder = { Text("问问自己：我何时感到真正快乐？") }, shape = RoundedCornerShape(17.dp), readOnly = true)
-    Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    SectionTitle("阅读进度")
+    Card(Modifier.fillMaxWidth().border(0.5.dp, Line, RoundedCornerShape(14.dp)), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            if (books.isEmpty()) Text("同步微信读书后，这里会显示你的阅读进度。", color = Faint, fontSize = 13.sp)
+            books.take(4).forEach { book ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(book.title, color = Ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("${(book.progress * 100).toInt()}%", color = Muted, fontSize = 11.sp)
+                }
+                LinearProgressIndicator(progress = { book.progress }, modifier = Modifier.fillMaxWidth().height(7.dp), color = Ink, trackColor = Line)
+                Spacer(Modifier.height(11.dp))
+            }
+        }
+    }
+    SectionTitle("快捷入口")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         QuickAction("▤", "打开书架", "library", onNavigate, Modifier.weight(1f)); QuickAction("⌁", "时间轴", "timeline", onNavigate, Modifier.weight(1f)); QuickAction("✦", "问 AI", "ai", onNavigate, Modifier.weight(1f))
     }
-    SectionTitle("今日重读")
-    ThoughtCard("“风吹过来的时候，我忽然觉得生活很宽，所有答案都可以晚一点出现。”", "2026 年 8 月 12 日 · 海边", "#雀跃  #旅行  #自我")
+    SectionTitle("最近记录")
+    if (thoughts.isEmpty()) Text("还没有个人记录。写下第一条想法后，它会出现在这里。", color = Faint, fontSize = 13.sp)
+    thoughts.take(3).forEach { ThoughtCard(it.content, listOf(it.date, it.source).filter(String::isNotBlank).joinToString(" · "), "#${it.mood}") }
 }
 
-@Composable private fun Pet() { Box(Modifier.size(76.dp).background(Color(0xFFE9BE66), CircleShape), contentAlignment = Alignment.Center) { Text("•  •\n⌣", color = Ink, fontSize = 22.sp, lineHeight = 17.sp) } }
+@Composable private fun DashboardMetric(label: String, value: String, unit: String, modifier: Modifier) {
+    Card(modifier.border(0.5.dp, Line, RoundedCornerShape(14.dp)), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
+            Text(label, color = Muted, fontSize = 11.sp)
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
+                Text(value, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Text(unit, color = Faint, fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, bottom = 3.dp))
+            }
+        }
+    }
+}
 
 @Composable private fun QuickAction(symbol: String, label: String, route: String, go: (String) -> Unit, modifier: Modifier) {
-    Column(modifier.clickable { go(route) }.background(Color(0xFFEFE9DC), RoundedCornerShape(17.dp)).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(symbol, fontSize = 20.sp); Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+    Column(modifier.clickable { go(route) }.background(Color.White, RoundedCornerShape(14.dp)).border(0.5.dp, Line, RoundedCornerShape(14.dp)).padding(vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(symbol, color = Ink, fontSize = 19.sp); Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 3.dp)) }
 }
 
 @Composable
