@@ -19,6 +19,12 @@ data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPo
 
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
     companion object { private const val BATCH_SIZE = 80 }
+    val claims = dao.observeProfileClaims()
+
+    suspend fun evidenceFor(claimId: String) = dao.getEvidenceForProfile(claimId)
+    suspend fun confirm(claimId: String) = dao.updateProfileClaimStatus(claimId, "CONFIRMED")
+    suspend fun reject(claimId: String) = dao.updateProfileClaimStatus(claimId, "REJECTED")
+    suspend fun delete(claimId: String) = dao.removeProfileClaim(claimId)
 
     suspend fun updateProfile(workerUrl: String, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): Int {
         if (workerUrl.isBlank()) return 0
@@ -101,7 +107,18 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
             val id = hash(statement)
             if (item.optString("action") == "DELETE") { dao.deleteEmbeddings("PROFILE", listOf(id)); dao.deleteProfileClaim(id); continue }
             val contentHash = hash(statement)
-            dao.upsertProfileClaim(ProfileClaimEntity(id, statement, item.optString("layer", "OPINION"), confidence = item.optDouble("confidence", 0.5).toFloat(), contentHash = contentHash))
+            val previous = dao.getProfileClaim(id)
+            dao.upsertProfileClaim(
+                ProfileClaimEntity(
+                    id = id,
+                    statement = statement,
+                    layer = item.optString("layer", "OPINION"),
+                    status = previous?.status ?: "INFERRED",
+                    confidence = item.optDouble("confidence", 0.5).toFloat(),
+                    contentHash = contentHash,
+                    createdAt = previous?.createdAt ?: System.currentTimeMillis(),
+                )
+            )
             val ids = item.optJSONArray("evidenceIds") ?: JSONArray()
             val links = (0 until ids.length()).mapNotNull { ids.optString(it).toLongOrNull() }.filter { it in validEvidence }.map { ProfileEvidenceEntity(id, it) }
             if (links.isNotEmpty()) dao.upsertProfileEvidence(links)

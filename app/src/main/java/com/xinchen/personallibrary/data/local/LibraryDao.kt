@@ -96,11 +96,27 @@ interface LibraryDao {
     @Query("SELECT * FROM profile_claims WHERE status != 'REJECTED' ORDER BY confidence DESC")
     suspend fun getActiveProfileClaims(): List<ProfileClaimEntity>
 
+    @Query("SELECT * FROM profile_claims ORDER BY CASE status WHEN 'INFERRED' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END, updatedAt DESC")
+    fun observeProfileClaims(): Flow<List<ProfileClaimEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProfileClaim(item: ProfileClaimEntity)
 
     @Query("DELETE FROM profile_claims WHERE id = :id")
     suspend fun deleteProfileClaim(id: String)
+
+    @Query("UPDATE profile_claims SET status = :status, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateProfileClaimStatus(id: String, status: String, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM profile_evidence WHERE profileClaimId = :id")
+    suspend fun deleteProfileEvidence(id: String)
+
+    @Transaction
+    suspend fun removeProfileClaim(id: String) {
+        deleteEmbeddings("PROFILE", listOf(id))
+        deleteProfileEvidence(id)
+        deleteProfileClaim(id)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProfileEvidence(items: List<ProfileEvidenceEntity>)

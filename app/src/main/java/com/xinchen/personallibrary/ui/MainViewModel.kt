@@ -47,6 +47,9 @@ data class CitationCard(val citationId: String, val source: String, val excerpt:
 data class AnswerSectionCard(val statement: String, val citations: List<CitationCard>)
 data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList(), val keyPoints: List<AnswerSectionCard> = emptyList(), val counterEvidence: List<AnswerSectionCard> = emptyList(), val uncertainty: String? = null)
 data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
+data class ProfileCard(val id: String, val statement: String, val layer: String, val status: String, val confidence: Float, val updatedAt: String)
+data class ProfileEvidenceCard(val source: String, val content: String, val date: String)
+data class ProfileDetailCard(val profile: ProfileCard, val evidence: List<ProfileEvidenceCard>)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
@@ -60,6 +63,7 @@ data class MainUiState(
     val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
+    val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -96,6 +100,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
+        viewModelScope.launch {
+            profileRepository.claims.collect { claims ->
+                _uiState.update { state -> state.copy(profileClaims = claims.map { claim ->
+                    ProfileCard(claim.id, claim.statement, claim.layer, claim.status, claim.confidence, formatDateTime(claim.updatedAt))
+                }) }
+            }
+        }
         viewModelScope.launch {
             repository.mainConversation.collect { messages ->
                 _uiState.update { state -> state.copy(chatMessages = messages.map { item ->
@@ -154,6 +165,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { citationRepository.resolve(citationId) }
                 .onSuccess { detail -> _uiState.update { it.copy(selectedCitation = detail, isCitationLoading = false, saveMessage = if (detail == null) "没有找到这条本地证据" else it.saveMessage) } }
                 .onFailure { error -> _uiState.update { it.copy(isCitationLoading = false, saveMessage = "证据读取失败：${error.message ?: "未知错误"}") } }
+        }
+    }
+
+    fun selectProfile(profile: ProfileCard) {
+        _uiState.update { it.copy(selectedProfile = null, isProfileLoading = true) }
+        viewModelScope.launch {
+            runCatching { profileRepository.evidenceFor(profile.id) }
+                .onSuccess { evidence ->
+                    _uiState.update { state -> state.copy(
+                        selectedProfile = ProfileDetailCard(profile, evidence.map { item ->
+                            ProfileEvidenceCard(
+                                listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · ").ifBlank { item.sourceType },
+                                item.content,
+                                if (item.createdAt <= 0) "" else formatDateTime(if (item.createdAt < 10_000_000_000L) item.createdAt * 1000 else item.createdAt),
+                            )
+                        }),
+                        isProfileLoading = false,
+                    ) }
+                }
+                .onFailure { error -> _uiState.update { it.copy(isProfileLoading = false, saveMessage = "画像证据读取失败：${error.message ?: "未知错误"}") } }
+        }
+    }
+
+    fun confirmProfile(id: String) = updateProfileStatus(id, "CONFIRMED", "已确认这条长期画像")
+    fun rejectProfile(id: String) = updateProfileStatus(id, "REJECTED", "已拒绝这条画像，它不会再参与回答")
+    fun deleteProfile(id: String) {
+        viewModelScope.launch {
+            runCatching { profileRepository.delete(id) }
+                .onSuccess { _uiState.update { it.copy(selectedProfile = null, saveMessage = "画像及其关联已删除") } }
+                .onFailure { error -> message("删除失败：${error.message ?: "未知错误"}") }
+        }
+    }
+
+    private fun updateProfileStatus(id: String, status: String, success: String) {
+        viewModelScope.launch {
+            runCatching { if (status == "CONFIRMED") profileRepository.confirm(id) else profileRepository.reject(id) }
+                .onSuccess {
+                    _uiState.update { state -> state.copy(
+                        selectedProfile = state.selectedProfile?.takeIf { it.profile.id == id }?.copy(profile = state.selectedProfile.profile.copy(status = status)),
+                        saveMessage = success,
+                    ) }
+                    generateEmbeddings()
+                }
+                .onFailure { error -> message("画像更新失败：${error.message ?: "未知错误"}") }
         }
     }
 

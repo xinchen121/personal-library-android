@@ -123,7 +123,9 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) }
+            composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
+            composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
         }
     }
 }
@@ -557,9 +559,67 @@ private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType)
 
 private fun uncertaintyLabel(value: String?): String = "不确定性：" + when (value) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }
 
-@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit) {
+@Composable
+private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> Unit) = Page("系统如何认识你", "长期画像", "每条画像都可以查看依据、确认、拒绝或删除；书中内容不会自动代表你的观点。") {
+    if (profiles.isEmpty()) Text("目前还没有形成长期画像。记录个人想法或完成几次对话后，系统会基于明确证据生成候选。", color = Muted, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 22.dp))
+    profiles.forEach { profile ->
+        Card(Modifier.fillMaxWidth().padding(top = 12.dp).clickable { onOpen(profile) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (profile.layer == "FACT") "事实" else "观点与偏好", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(profileStatus(profile.status), color = if (profile.status == "CONFIRMED") Color(0xFF2E7D58) else Muted, fontSize = 11.sp)
+                }
+                Text(profile.statement, color = Ink, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("置信度 ${(profile.confidence * 100).toInt()}% · 更新于 ${profile.updatedAt}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, onConfirm: (String) -> Unit, onReject: (String) -> Unit, onDelete: (String) -> Unit, onBack: () -> Unit) = Page("画像详情", "长期画像", "画像不是不可更改的标签，你始终拥有确认、否认和删除权。") {
+    Text("← 返回画像", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onBack() })
+    if (loading) CircularProgressIndicator(Modifier.padding(top = 24.dp), color = Gold)
+    else detail?.let { item ->
+        Card(Modifier.fillMaxWidth().padding(top = 15.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+            Column(Modifier.padding(17.dp)) {
+                Text(profileStatus(item.profile.status), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(item.profile.statement, color = Color.White, fontSize = 18.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("置信度 ${(item.profile.confidence * 100).toInt()}%", color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ onConfirm(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D58))) { Text("确认") }
+            Button({ onReject(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9B6C2E))) { Text("不符合") }
+            Button({ onDelete(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9B3F3F))) { Text("删除") }
+        }
+        SectionTitle("形成依据 · ${item.evidence.size} 条")
+        if (item.evidence.isEmpty()) Text("这条画像目前没有可读取的原始依据，建议拒绝或删除。", color = Color(0xFF9B6C2E), fontSize = 13.sp)
+        item.evidence.forEach { evidence ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(evidence.source, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(evidence.content, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 7.dp))
+                    if (evidence.date.isNotBlank()) Text(evidence.date, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+                }
+            }
+        }
+        Unit
+    } ?: if (!loading) Text("没有找到这条画像。", color = Muted, modifier = Modifier.padding(top = 22.dp)) else Unit
+}
+
+private fun profileStatus(status: String): String = when (status) { "CONFIRMED" -> "已确认"; "REJECTED" -> "已拒绝"; "SUPERSEDED" -> "已被新信息取代"; "EXPIRED" -> "可能已过时"; else -> "等待确认" }
+
+@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
     var key by remember { mutableStateOf("") }
     Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
+        SectionTitle("长期画像")
+        Card(Modifier.fillMaxWidth().clickable { onOpenProfile() }, shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("查看系统如何认识你", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("查看每条画像的证据，并确认、不符合或删除。", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
         SectionTitle("AI 模型")
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
