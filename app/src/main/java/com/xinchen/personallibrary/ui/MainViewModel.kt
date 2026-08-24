@@ -55,7 +55,7 @@ data class Reflection(val id: String, val chapter: String, val content: String, 
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
 data class CitationCard(val citationId: String, val source: String, val excerpt: String, val reason: String)
 data class AnswerSectionCard(val statement: String, val citations: List<CitationCard>)
-data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList(), val keyPoints: List<AnswerSectionCard> = emptyList(), val counterEvidence: List<AnswerSectionCard> = emptyList(), val uncertainty: String? = null)
+data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList(), val keyPoints: List<AnswerSectionCard> = emptyList(), val counterEvidence: List<AnswerSectionCard> = emptyList(), val uncertainty: String? = null, val responseMode: String = "DIRECT")
 data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
 data class ToolTrace(val toolId: String, val name: String, val reason: String, val resultSummary: String, val durationMs: Long, val succeeded: Boolean)
 data class AgentStepTrace(val step: Int, val action: String, val reason: String, val toolId: String? = null)
@@ -68,7 +68,7 @@ data class MainUiState(
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
-    val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false, val activeToolName: String? = null,
+    val aiAnswer: String? = null, val answerUncertainty: String? = null, val answerMode: String = "DIRECT", val isAnswering: Boolean = false, val activeToolName: String? = null,
     val aiError: String? = null,
     val chatMessages: List<ChatMessage> = emptyList(), val pendingUserMessage: String? = null,
     val selectedCitation: CitationDetail? = null, val isCitationLoading: Boolean = false,
@@ -140,7 +140,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val ids = item.sectionCitations.filter { it.sectionType == type && it.ordinal == section.ordinal }.map { it.citationId }
                         AnswerSectionCard(section.content, ids.mapNotNull(citationCards::get))
                     }
-                    ChatMessage(message.id, message.role, message.content, formatDateTime(message.createdAt), citationCards.values.toList(), sections("KEY_POINT"), sections("COUNTER_EVIDENCE"), sections("UNCERTAINTY").firstOrNull()?.statement)
+                    val mode = sections("RESPONSE_MODE").firstOrNull()?.statement ?: if (citationCards.isNotEmpty()) "GROUNDED" else "DIRECT"
+                    ChatMessage(message.id, message.role, message.content, formatDateTime(message.createdAt), citationCards.values.toList(), sections("KEY_POINT"), sections("COUNTER_EVIDENCE"), sections("UNCERTAINTY").firstOrNull()?.statement, mode)
                 }) }
             }
         }
@@ -334,7 +335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val response = GreetingTemplatePool.render()
             viewModelScope.launch {
                 persistLocalResponse(query.trim(), response)
-                _uiState.update { it.copy(aiAnswer = response, aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
+                _uiState.update { it.copy(aiAnswer = response, answerUncertainty = null, answerMode = "CHAT", aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
             }
             return
         }
@@ -381,7 +382,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isAnswering = true, activeToolName = "正在检索个人知识", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
                 .onSuccess { results ->
-                    val candidates = RetrievalPolicy.candidates(results)
+                    val candidates = ChatRouter.removeConversationEchoes(query, RetrievalPolicy.candidates(results))
                     val directDecision = ChatRouter.afterRetrieval(query, candidates)
                     if (directDecision.route == ChatRoute.DIRECT_SEARCH) {
                         val hit = candidates.first()
@@ -391,7 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (source.isNotBlank()) append("\n\n来源：").append(source)
                         }
                         updateRetrievalTrace(results, listOf(hit))
-                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
+                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "DIRECT", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
                         launch { persistLocalResponse(query, response, hit) }
                         return@onSuccess
                     }
@@ -408,7 +409,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                             .onSuccess { answer ->
                                 val (selected, groundedAnswer) = answer
-                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
+                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty.takeIf(String::isNotBlank), answerMode = groundedAnswer.responseMode, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
                                 val now = System.currentTimeMillis()
                                 val assistantMessageId = UUID.randomUUID().toString()
                                 val selectedById = selected.associateBy { "${it.ownerType}:${it.ownerId}" }
@@ -418,7 +419,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 val sections = buildList {
                                     groundedAnswer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "KEY_POINT", index, point.statement)) }
                                     groundedAnswer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "COUNTER_EVIDENCE", index, point.statement)) }
-                                    add(MessageAnswerSectionEntity(assistantMessageId, "UNCERTAINTY", 0, groundedAnswer.uncertainty))
+                                    add(MessageAnswerSectionEntity(assistantMessageId, "RESPONSE_MODE", 0, groundedAnswer.responseMode))
+                                    if (groundedAnswer.uncertainty.isNotBlank()) add(MessageAnswerSectionEntity(assistantMessageId, "UNCERTAINTY", 0, groundedAnswer.uncertainty))
                                 }
                                 val sectionLinks = buildList {
                                     groundedAnswer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "KEY_POINT", index, it.citationId)) } }
@@ -502,7 +504,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         AgentAction.REFUSE -> {
                             val response = "这个请求无法在当前只读工具和安全边界内完成。"
                             persistLocalResponse(query, response)
-                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "HIGH", agentTrace = agentTraces.toList()) }
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "REFUSAL", agentTrace = agentTraces.toList()) }
                             return@launch
                         }
                     }
@@ -527,7 +529,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val evidence = observations.flatMap(AgentObservation::evidence).distinctBy(ToolEvidence::ownerId)
         persistStructuredAgentResponse(query, answer, evidence)
-        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty, aiError = null, toolTrace = tools, agentTrace = steps) }
+        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty.takeIf(String::isNotBlank), answerMode = answer.responseMode, aiError = null, toolTrace = tools, agentTrace = steps) }
     }
 
     private fun executeToolPlan(query: String) {
@@ -548,7 +550,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 results.joinToString("\n\n") { it.content } to results.flatMap { it.evidence }.distinctBy { it.ownerId }
             }.onSuccess { (response, evidence) ->
                 persistToolResponse(query, response, evidence)
-                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", aiError = null, toolTrace = traces) }
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "TOOL_RESULT", aiError = null, toolTrace = traces) }
             }.onFailure { error ->
                 traces += ToolTrace(plan.calls.firstOrNull()?.toolId.orEmpty(), "本地工具", plan.reason, error.message ?: "执行失败", 0, false)
                 _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败", toolTrace = traces) }
@@ -621,7 +623,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val sections = buildList {
             answer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "KEY_POINT", index, point.statement)) }
             answer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "COUNTER_EVIDENCE", index, point.statement)) }
-            add(MessageAnswerSectionEntity(assistantId, "UNCERTAINTY", 0, answer.uncertainty))
+            add(MessageAnswerSectionEntity(assistantId, "RESPONSE_MODE", 0, answer.responseMode))
+            if (answer.uncertainty.isNotBlank()) add(MessageAnswerSectionEntity(assistantId, "UNCERTAINTY", 0, answer.uncertainty))
         }
         val links = buildList {
             answer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantId, "KEY_POINT", index, it.citationId)) } }

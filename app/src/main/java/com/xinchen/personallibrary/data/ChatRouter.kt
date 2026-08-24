@@ -7,7 +7,8 @@ data class RouteDecision(val route: ChatRoute, val confidence: Float, val reason
 object ChatRouter {
     private val memoryCues = listOf("上次", "之前", "最近", "记得", "我是不是", "我的", "变化")
     private val actionCues = listOf("同步", "切换", "打开", "删除", "结束", "更新", "生成", "帮我")
-    private val greetings = setOf("你好", "您好", "嗨", "hi", "hello", "早上好", "早安", "下午好", "晚上好", "晚安")
+    private val greetings = setOf("你好", "您好", "嗨", "哈喽", "hi", "hello", "早上好", "早安", "下午好", "晚上好", "晚安")
+    private val greetingPattern = Regex("^(你好|您好|嗨|哈喽|hi|hello|早上好|早安|下午好|晚上好|晚安)(呀|啊|哈|啦|哦|哟|喽|咯)?$")
     private val personalCues = listOf("我", "我的", "书架", "笔记", "划线", "画像", "时间轴", "上次", "之前", "本地", "知识库")
     private val obviousGeneralCues = listOf("是什么", "什么意思", "怎么定义", "请翻译", "翻译成", "谁发明", "谁提出", "公式", "定律")
 
@@ -15,7 +16,7 @@ object ChatRouter {
         val text = input.trim()
         val normalized = text.lowercase().replace(Regex("[！!。,.，？?~～\\s]"), "")
         val hasContextCue = (memoryCues + actionCues).any(text::contains)
-        if (!hasContextCue && normalized in greetings) return RouteDecision(ChatRoute.TEMPLATE, .99f, "高置信度纯问候")
+        if (!hasContextCue && (normalized in greetings || greetingPattern.matches(normalized))) return RouteDecision(ChatRoute.TEMPLATE, .99f, "高置信度纯问候")
         AgentPlanner.plan(text)?.let { plan ->
             val call = plan.calls.first()
             return RouteDecision(ChatRoute.TOOL, .96f, plan.reason, call.toolId)
@@ -24,6 +25,14 @@ object ChatRouter {
             return RouteDecision(ChatRoute.GENERAL_MODEL, .94f, "明显的一般知识问题，不读取个人知识库")
         }
         return RouteDecision(ChatRoute.AGENT, .70f, "交给动态 Planner 判断通用模型、个人检索或只读工具")
+    }
+
+    fun removeConversationEchoes(query: String, hits: List<LayeredSemanticHit>): List<LayeredSemanticHit> {
+        fun normalized(value: String) = value.lowercase().replace(Regex("[！!。,.，？?~～：:\\s]"), "")
+        val queryKey = normalized(query)
+        return hits.filterNot { hit ->
+            hit.bookTitle.replace(" ", "").contains("AI对话", ignoreCase = true) && normalized(hit.content) == queryKey
+        }
     }
 
     fun afterRetrieval(query: String, hits: List<LayeredSemanticHit>): RouteDecision {

@@ -88,7 +88,7 @@ class AgentRepository(private val gateway: AiGateway) {
             }
         }
         return AnswerIntegrityValidator.validate(
-            GroundedAnswer(response.optString("directAnswer"), points("keyPoints"), points("counterEvidence"), response.optString("uncertainty", "HIGH")),
+            GroundedAnswer(response.optString("directAnswer"), points("keyPoints"), points("counterEvidence"), if (response.isNull("uncertainty")) "" else response.optString("uncertainty"), response.optString("responseMode", "DIRECT"), if (response.isNull("followUp")) null else response.optString("followUp").takeIf(String::isNotBlank)),
             validIds,
             requireCitations,
         )

@@ -12,8 +12,8 @@ import org.json.JSONObject
 
 data class AnswerCitation(val citationId: String, val reason: String)
 data class AnswerPoint(val statement: String, val citations: List<AnswerCitation>)
-data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPoint>, val counterEvidence: List<AnswerPoint>, val uncertainty: String) {
-    val answer: String get() = directAnswer
+data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPoint>, val counterEvidence: List<AnswerPoint>, val uncertainty: String, val responseMode: String = "GROUNDED", val followUp: String? = null) {
+    val answer: String get() = listOfNotNull(directAnswer, followUp?.takeIf(String::isNotBlank)).joinToString("\n\n")
     val citations: List<AnswerCitation> get() = (keyPoints + counterEvidence).flatMap(AnswerPoint::citations).distinctBy(AnswerCitation::citationId)
 }
 
@@ -121,7 +121,7 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
             }
         }
         return AnswerIntegrityValidator.validate(
-            GroundedAnswer(response.optString("directAnswer").ifBlank { response.optString("answer") }, points("keyPoints"), points("counterEvidence"), response.optString("uncertainty", "HIGH")),
+            GroundedAnswer(response.optString("directAnswer").ifBlank { response.optString("answer") }, points("keyPoints"), points("counterEvidence"), if (response.isNull("uncertainty")) "" else response.optString("uncertainty"), response.optString("responseMode", "GROUNDED"), if (response.isNull("followUp")) null else response.optString("followUp").takeIf(String::isNotBlank)),
             validIds,
             evidenceHits.isNotEmpty(),
         )
