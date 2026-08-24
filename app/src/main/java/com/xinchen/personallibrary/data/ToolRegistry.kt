@@ -1,16 +1,31 @@
 package com.xinchen.personallibrary.data
 
 data class ToolMatch(val toolId: String, val confidence: Float, val reason: String)
-data class ToolExecutionResult(val toolId: String, val content: String, val changedState: Boolean = false)
 
 object ToolRegistry {
+    val definitions = listOf(
+        ToolDefinition("get_library_stats", "图书馆统计", "精确统计书籍、笔记、划线、想法与个人记录"),
+        ToolDefinition("list_books", "列出书架", "按阅读进度和更新时间列出本地书籍"),
+        ToolDefinition("get_book_stats", "单书统计", "读取指定书籍的进度和笔记数量"),
+        ToolDefinition("get_book_notes", "读取书籍笔记", "按书籍读取划线和用户想法"),
+        ToolDefinition("keyword_search", "关键词检索", "在本地原文、书名和章节中进行精确检索"),
+        ToolDefinition("semantic_search", "语义检索", "查找含义相关但措辞不同的本地内容"),
+        ToolDefinition("get_long_term_profile", "读取长期画像", "读取综合画像及其形成依据"),
+        ToolDefinition("search_conversations", "检索历史对话", "读取已经沉淀的对话摘要"),
+        ToolDefinition("get_timeline", "读取思想时间轴", "读取已经生成的思想阶段与变化"),
+        ToolDefinition("sync_weread", "同步微信读书", "同步书架、划线和想法", ToolRisk.WRITE),
+        ToolDefinition("update_long_term_profile", "更新长期画像", "从新的个人证据更新长期画像", ToolRisk.WRITE),
+        ToolDefinition("generate_timeline", "生成思想时间轴", "重新分析并生成思想阶段", ToolRisk.WRITE),
+        ToolDefinition("rebuild_embeddings", "重建本地向量", "重新生成本地语义检索向量", ToolRisk.WRITE),
+        ToolDefinition("switch_ai_model", "切换 AI 模型", "在已配置的模型供应商之间切换", ToolRisk.WRITE),
+        ToolDefinition("resolve_citation", "打开引用证据", "读取回答引用的本地原始内容"),
+        ToolDefinition("list_capabilities", "列出系统能力", "说明当前可以执行的工具"),
+    )
+
     fun match(input: String): ToolMatch? = when {
         listOf("你会什么", "能做什么", "有哪些工具", "功能有哪些").any(input::contains) -> ToolMatch("list_capabilities", .98f, "明确询问系统能力")
         else -> null
     }
 
-    fun execute(toolId: String): ToolExecutionResult = when (toolId) {
-        "list_capabilities" -> ToolExecutionResult(toolId, ToolKnowledgeCatalog.entries.joinToString("\n") { "• ${it.name}：${it.description.lineSequence().first().removePrefix("用途：")}" })
-        else -> ToolExecutionResult(toolId, "当前版本还不能执行这个工具。")
-    }
+    fun definition(toolId: String) = definitions.firstOrNull { it.id == toolId }
 }

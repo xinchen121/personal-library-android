@@ -265,3 +265,11 @@ data class EmbeddedSearchItem(
     val status: String,
     val vector: ByteArray,
 )
+
+data class LibraryStatsRow(
+    val bookCount: Int,
+    val booksWithNotes: Int,
+    val highlightCount: Int,
+    val reflectionCount: Int,
+    val thoughtCount: Int,
+)

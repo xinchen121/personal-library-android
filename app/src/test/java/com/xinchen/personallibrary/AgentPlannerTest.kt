@@ -1,0 +1,49 @@
+package com.xinchen.personallibrary
+
+import com.xinchen.personallibrary.data.AgentPlanner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class AgentPlannerTest {
+    @Test fun plansExactLibraryStatisticsBeforeRag() {
+        val plan = AgentPlanner.plan("有多少本书的笔记")!!
+        assertEquals("get_library_stats", plan.calls.single().toolId)
+        assertFalse(plan.useModelAfterTools)
+    }
+
+    @Test fun plansNamedBookNotes() = assertEquals(
+        "get_book_notes",
+        AgentPlanner.plan("《悉达多》有哪些笔记")!!.calls.single().toolId,
+    )
+
+    @Test fun plansNamedBookCountAsBookStats() = assertEquals(
+        "get_book_stats",
+        AgentPlanner.plan("《悉达多》有多少条笔记")!!.calls.single().toolId,
+    )
+
+    @Test fun plansLongTermProfileRead() = assertEquals(
+        "get_long_term_profile",
+        AgentPlanner.plan("你怎么看我的长期画像")!!.calls.single().toolId,
+    )
+
+    @Test fun plansTimelineWriteBeforeTimelineRead() = assertEquals(
+        "generate_timeline",
+        AgentPlanner.plan("帮我重新生成时间轴")!!.calls.single().toolId,
+    )
+
+    @Test fun plansModelSwitch() = assertEquals(
+        "switch_ai_model",
+        AgentPlanner.plan("切换到 DeepSeek")!!.calls.single().toolId,
+    )
+
+    @Test fun extractsQuotedKeyword() = assertEquals(
+        "主体性",
+        AgentPlanner.plan("帮我找出提到“主体性”的内容")!!.calls.single().arguments["query"],
+    )
+
+    @Test fun leavesSynthesisQuestionForRagAndModel() = assertNull(
+        AgentPlanner.plan("为什么我最近的关注主题发生了变化"),
+    )
+}

@@ -36,6 +36,26 @@ interface LibraryDao {
     @Query("SELECT * FROM books")
     suspend fun getAllBooks(): List<BookEntity>
 
+    @Query("""
+        SELECT
+            (SELECT COUNT(*) FROM books) AS bookCount,
+            (SELECT COUNT(DISTINCT bookId) FROM (
+                SELECT bookId FROM highlights
+                UNION
+                SELECT bookId FROM reflections
+            )) AS booksWithNotes,
+            (SELECT COUNT(*) FROM highlights) AS highlightCount,
+            (SELECT COUNT(*) FROM reflections) AS reflectionCount,
+            (SELECT COUNT(*) FROM thoughts) AS thoughtCount
+    """)
+    suspend fun getLibraryStats(): LibraryStatsRow
+
+    @Query("SELECT * FROM evidence_chunks WHERE normalizedContent LIKE '%' || :query || '%' OR bookTitle LIKE '%' || :query || '%' OR chapterTitle LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun searchEvidenceByKeyword(query: String, limit: Int = 20): List<EvidenceChunkEntity>
+
+    @Query("SELECT * FROM evidence_chunks WHERE sourceType = :sourceType AND sourceId LIKE :sourceIdPrefix || '%' ORDER BY id")
+    suspend fun getEvidenceBySourcePrefix(sourceType: String, sourceIdPrefix: String): List<EvidenceChunkEntity>
+
     @Query("SELECT * FROM conversation_messages ORDER BY createdAt")
     suspend fun getAllConversationMessages(): List<ConversationMessageEntity>
 
@@ -44,6 +64,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM conversation_summaries")
     suspend fun getAllConversationSummaries(): List<ConversationSummaryEntity>
+
+    @Query("SELECT * FROM conversation_summaries ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getRecentConversationSummaries(limit: Int = 10): List<ConversationSummaryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConversationSummary(item: ConversationSummaryEntity)
@@ -147,6 +170,9 @@ interface LibraryDao {
 
     @Query("SELECT COUNT(*) FROM timeline_periods")
     suspend fun getTimelinePeriodCount(): Int
+
+    @Query("SELECT * FROM timeline_periods ORDER BY startAt DESC LIMIT :limit")
+    suspend fun getRecentTimelinePeriods(limit: Int = 10): List<TimelinePeriodEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTimelinePeriods(items: List<TimelinePeriodEntity>)

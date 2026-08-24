@@ -141,9 +141,9 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
-            composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount) { navController.popBackStack() } }
+            composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
@@ -555,7 +555,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
                 }
             }
         }
-        if (hasTrace) Text("查看本次检索与发送内容  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
+        if (hasTrace) Text("查看本次工具与检索过程  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
         if (messages.isNotEmpty()) Text("结束本轮并沉淀到知识库  →", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 13.dp).clickable { onEndConversation() })
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
         Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送") }
@@ -640,16 +640,31 @@ private fun CitationDetailScreen(detail: com.xinchen.personallibrary.data.Citati
 }
 
 @Composable
-private fun RetrievalTraceScreen(query: String, trace: List<RetrievalTrace>, evidenceCount: Int, profileCount: Int, messageCount: Int, onBack: () -> Unit) = Page("本次检索是怎样工作的", "检索过程", "这个页面只展示本次问题的本地召回与实际发送内容，不会发起新的 AI 请求。") {
+private fun RetrievalTraceScreen(query: String, tools: List<ToolTrace>, trace: List<RetrievalTrace>, evidenceCount: Int, profileCount: Int, messageCount: Int, modelName: String, onBack: () -> Unit) = Page("本次任务是怎样工作的", "工具与检索过程", "这里展示本次问题执行的本地工具、语义召回以及实际发送给模型的内容。") {
     Text("← 返回对话", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onBack() })
     Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(17.dp)) {
             Text("用户问题", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(query.ifBlank { "尚未进行检索" }, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
-            Text("发送给 DeepSeek：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+            Text(if (trace.isEmpty()) "本次由本地工具直接回答，没有调用大模型" else "发送给 $modelName：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
         }
     }
-    SectionTitle("本地语义召回 · ${trace.size} 条候选")
+    if (tools.isNotEmpty()) {
+        SectionTitle("执行工具 · ${tools.size} 个")
+        tools.forEachIndexed { index, item ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (item.succeeded) SoftBlue else SoftCoral)) {
+                Column(Modifier.padding(15.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${index + 1}. ${item.name}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(if (item.succeeded) "已完成 · ${item.durationMs}ms" else "执行失败", color = if (item.succeeded) Color(0xFF2E7D58) else Color(0xFF9B3F3F), fontSize = 10.sp)
+                    }
+                    Text(item.reason, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text(item.resultSummary, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+    }
+    if (trace.isNotEmpty()) SectionTitle("本地语义召回 · ${trace.size} 条候选")
     trace.forEachIndexed { index, item ->
         Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (item.sentToAi) Color.White else Color(0xFFF1EFEA))) {
             Column(Modifier.padding(15.dp)) {

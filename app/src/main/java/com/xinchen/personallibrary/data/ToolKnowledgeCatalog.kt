@@ -13,6 +13,64 @@ data class ToolKnowledge(
 object ToolKnowledgeCatalog {
     val entries = listOf(
         ToolKnowledge(
+            id = "get_library_stats",
+            name = "精确统计图书馆",
+            description = """用途：直接从本地数据库统计书籍、包含笔记的书籍、划线、书籍想法和个人记录数量。
+触发条件：问题包含多少、几本、几条、总共、最多、最少等统计意图。
+输出：精确数量；询问最多或最少时同时返回按书籍分组的排名。
+副作用：无，只读。
+限制：统计的是已同步或已导入手机本地数据库的数据，不根据语义检索片段推测。""",
+        ),
+        ToolKnowledge(
+            id = "list_books",
+            name = "列出本地书架",
+            description = """用途：列出本地书架中的书名、作者、阅读进度和笔记数量。
+触发条件：用户询问有哪些书、书单、书架或正在阅读什么。
+输出：最多三十本最近更新的书籍摘要。
+副作用：无，只读。""",
+        ),
+        ToolKnowledge(
+            id = "get_book_notes",
+            name = "读取指定书籍笔记",
+            description = """用途：按照明确书名读取划线和用户想法，并关联可点击的本地原始证据。
+触发条件：问题同时给出《书名》和笔记、划线、想法或书评。
+输出：精确数量与最多十六个原始片段。
+副作用：无，只读。""",
+        ),
+        ToolKnowledge(
+            id = "keyword_search",
+            name = "关键词精确检索",
+            description = """用途：在原文、书名和章节中查找明确关键词。
+触发条件：找出、查找、搜索、找到、提到等明确检索动作。
+输出：直接包含关键词的本地原始片段和引用。
+副作用：无，只读。
+限制：同义表达应改用语义检索。""",
+        ),
+        ToolKnowledge(
+            id = "get_long_term_profile",
+            name = "读取长期画像",
+            description = """用途：读取综合长期画像和主要形成依据。
+触发条件：用户明确询问长期画像或系统如何认识自己。
+输出：一段综合画像描述及最多八条依据。
+副作用：无，只读。""",
+        ),
+        ToolKnowledge(
+            id = "search_conversations",
+            name = "读取历史对话摘要",
+            description = """用途：读取已经结束并沉淀的历史对话摘要。
+触发条件：用户询问上次聊过什么、以前问过什么或历史对话。
+输出：最近八次对话的标题与摘要。
+副作用：无，只读。""",
+        ),
+        ToolKnowledge(
+            id = "get_timeline",
+            name = "读取思想时间轴",
+            description = """用途：读取本地已经生成的思想阶段，不触发重新分析。
+触发条件：用户询问自己的时间轴、思想阶段或近期阶段。
+输出：阶段日期、标题与摘要。
+副作用：无，只读。""",
+        ),
+        ToolKnowledge(
             id = "search_local_knowledge",
             name = "检索本地知识库",
             description = """用途：从本机知识库查找与问题相关的书籍划线、用户想法、历史对话、长期画像和工具说明。

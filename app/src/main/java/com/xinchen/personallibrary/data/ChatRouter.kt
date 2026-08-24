@@ -14,7 +14,10 @@ object ChatRouter {
         val normalized = text.lowercase().replace(Regex("[！!。,.，？?~～\\s]"), "")
         val hasContextCue = (memoryCues + actionCues).any(text::contains)
         if (!hasContextCue && normalized in greetings) return RouteDecision(ChatRoute.TEMPLATE, .99f, "高置信度纯问候")
-        ToolRegistry.match(text)?.let { return RouteDecision(ChatRoute.TOOL, it.confidence, it.reason, it.toolId) }
+        AgentPlanner.plan(text)?.let { plan ->
+            val call = plan.calls.first()
+            return RouteDecision(ChatRoute.TOOL, .96f, plan.reason, call.toolId)
+        }
         return RouteDecision(ChatRoute.RAG, .70f, "需要检索个人知识后判断是否可直接回答")
     }
 
