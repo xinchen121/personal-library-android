@@ -7,7 +7,8 @@ plugins {
 }
 
 val privateLocalProperties = Properties().apply {
-    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+    val trackedContents = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+    if (!trackedContents.isNullOrBlank()) load(trackedContents.reader())
 }
 val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull
     ?: privateLocalProperties.getProperty("FRIEND_APP_AUTH_TOKEN").orEmpty()
