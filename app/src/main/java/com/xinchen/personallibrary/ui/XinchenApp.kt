@@ -141,7 +141,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
@@ -527,7 +527,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
         if (messages.isEmpty() && pendingMessage == null) {
@@ -543,7 +543,7 @@ private fun LayerCard(label: String, description: String, content: String, meta:
         if (answering) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Gold)
-                Text("正在本地检索并等待 $modelName…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
+                Text(activeToolName?.let { "正在调用本地工具：$it…" } ?: "正在本地检索并等待 $modelName…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp))
             }
         }
         if (!answering && answer != null && messages.lastOrNull()?.content != answer) ChatBubble("ASSISTANT", answer, uncertaintyLabel(uncertainty))

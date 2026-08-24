@@ -63,7 +63,7 @@ data class MainUiState(
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
-    val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false,
+    val aiAnswer: String? = null, val answerUncertainty: String? = null, val isAnswering: Boolean = false, val activeToolName: String? = null,
     val aiError: String? = null,
     val chatMessages: List<ChatMessage> = emptyList(), val pendingUserMessage: String? = null,
     val selectedCitation: CitationDetail? = null, val isCitationLoading: Boolean = false,
@@ -342,7 +342,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先在设置中导入本地 Embedding 模型")
         if (state.embeddedChunkCount == 0) return message("请先在设置中生成片段向量")
         viewModelScope.launch {
-            _uiState.update { it.copy(isAnswering = true, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            _uiState.update { it.copy(isAnswering = true, activeToolName = null, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
                 .onSuccess { results ->
                     val candidates = RetrievalPolicy.candidates(results)
@@ -411,7 +411,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun executeToolPlan(query: String) {
         val plan = AgentPlanner.plan(query) ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isAnswering = true, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            val firstToolName = plan.calls.firstOrNull()?.let { com.xinchen.personallibrary.data.ToolRegistry.definition(it.toolId)?.name ?: it.toolId }
+            _uiState.update { it.copy(isAnswering = true, activeToolName = firstToolName, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             val traces = mutableListOf<ToolTrace>()
             val results = mutableListOf<ToolExecutionResult>()
             runCatching {
@@ -425,10 +426,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 results.joinToString("\n\n") { it.content } to results.flatMap { it.evidence }.distinctBy { it.ownerId }
             }.onSuccess { (response, evidence) ->
                 persistToolResponse(query, response, evidence)
-                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", aiError = null, toolTrace = traces) }
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", aiError = null, toolTrace = traces) }
             }.onFailure { error ->
                 traces += ToolTrace(plan.calls.firstOrNull()?.toolId.orEmpty(), "本地工具", plan.reason, error.message ?: "执行失败", 0, false)
-                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败", toolTrace = traces) }
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败", toolTrace = traces) }
             }
         }
     }
