@@ -65,14 +65,17 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
 
     suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): GroundedAnswer {
         require(workerUrl.isNotBlank()) { "AI Worker 尚未配置" }
-        val evidenceHits = hits.filter { it.ownerType != "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
-        val profileHits = hits.filter { it.ownerType == "PROFILE" }.take(RetrievalPolicy.RERANK_LIMIT)
+        val history = dao.getRecentConversationMessages(40).reversed().map { ContextMessage(it.role, it.content) }
+        val context = ContextAssembler.assemble(hits, history)
+        val evidenceHits = context.evidence
+        val profileHits = context.profiles
         val payload = JSONObject()
             .put("modelProvider", modelProvider)
             .put("query", query)
             .put("evidence", JSONArray(evidenceHits.map { hit -> JSONObject().put("evidenceId", "${hit.ownerType}:${hit.ownerId}").put("layer", hit.layer).put("content", hit.content).put("bookTitle", hit.bookTitle).put("chapterTitle", hit.chapterTitle) }))
             .put("profileClaims", JSONArray(profileHits.map { hit -> JSONObject().put("evidenceId", hitId(hit)).put("id", hit.ownerId).put("statement", hit.content) }))
-            .put("recentMessages", JSONArray(dao.getRecentConversationMessages(12).reversed().map { JSONObject().put("role", it.role.lowercase()).put("content", it.content) }))
+            .put("historySummary", context.historySummary)
+            .put("recentMessages", JSONArray(context.recentMessages.map { JSONObject().put("role", it.role.lowercase()).put("content", it.content) }))
         val response = postJson(workerUrl.trimEnd('/') + "/v1/answer", authorization, payload)
         val validIds = hits.mapTo(hashSetOf(), ::hitId)
         fun points(name: String): List<AnswerPoint> {
@@ -90,7 +93,11 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
                 AnswerPoint(statement, citations)
             }
         }
-        return GroundedAnswer(response.optString("directAnswer").ifBlank { response.optString("answer") }, points("keyPoints"), points("counterEvidence"), response.optString("uncertainty", "HIGH"))
+        return AnswerIntegrityValidator.validate(
+            GroundedAnswer(response.optString("directAnswer").ifBlank { response.optString("answer") }, points("keyPoints"), points("counterEvidence"), response.optString("uncertainty", "HIGH")),
+            validIds,
+            evidenceHits.isNotEmpty(),
+        )
     }
 
     private fun hitId(hit: LayeredSemanticHit) = "${hit.ownerType}:${hit.ownerId}"
