@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.retrofit)
+    implementation(libs.coil.compose)
     implementation(libs.local.agents.rag)
     implementation(libs.protobuf.javalite)
     testImplementation(libs.junit)

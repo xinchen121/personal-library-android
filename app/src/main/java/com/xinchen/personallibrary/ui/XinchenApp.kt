@@ -51,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,13 +67,21 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.AiModels
+import coil.compose.AsyncImage
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 
-private val Ink = Color(0xFF414969)
-private val Cream = Color(0xFFFAF6E9)
-private val Gold = Color(0xFFB08A62)
-private val Muted = Color(0xFF7E748C)
-private val Line = Color(0xFFE6D4C0)
-private val Faint = Color(0xFFB9A5A8)
+private val Ink = Color(0xFF344A78)
+private val Cream = Color(0xFFF3F5FA)
+private val Gold = Color(0xFFE07A5F)
+private val Muted = Color(0xFF66728A)
+private val Line = Color(0xFFDDE2EE)
+private val Faint = Color(0xFFA7B0C2)
+private val SoftBlue = Color(0xFFE8EDF8)
+private val SoftCoral = Color(0xFFFFECE7)
+private val SoftPurple = Color(0xFFEEEAF8)
 
 private data class Destination(val route: String, val label: String, val symbol: String)
 
@@ -100,7 +110,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         containerColor = Cream,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFFFFFCF6)) {
+            NavigationBar(containerColor = Color(0xFFFCFDFF)) {
                 destinations.forEach { destination ->
                     NavigationBarItem(
                         selected = currentRoute == destination.route || (destination.route == "ai" && currentRoute == "ai_retrieval"),
@@ -126,7 +136,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
@@ -153,22 +163,20 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
     val highlights = books.sumOf { it.highlightCount }
     val reflections = books.sumOf { it.reflectionCount } + thoughts.size
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DashboardMetric("书架", "${books.size}", "本", Modifier.weight(1f))
-        DashboardMetric("划线", "$highlights", "条", Modifier.weight(1f))
-        DashboardMetric("想法", "$reflections", "条", Modifier.weight(1f))
+        DashboardMetric("书架", "${books.size}", "本", SoftBlue, Modifier.weight(1f))
+        DashboardMetric("划线", "$highlights", "条", SoftPurple, Modifier.weight(1f))
+        DashboardMetric("想法", "$reflections", "条", SoftCoral, Modifier.weight(1f))
     }
     if (books.isNotEmpty()) {
         SectionTitle("正在阅读 · 书封")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             books.take(8).forEach { book ->
                 Column(Modifier.width(82.dp).clickable { onNavigate("library") }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.width(72.dp).height(98.dp).background(Ink, RoundedCornerShape(9.dp)).border(1.dp, Line, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                        Text(book.title.take(4), color = Color.White, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(8.dp))
-                    }
+                    BookCover(book, Modifier.width(72.dp).height(98.dp))
                     Text(book.title, color = Ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 7.dp))
                     Text("${(book.progress * 100).toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -189,6 +197,8 @@ private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, onNavigate: (
             }
         }
     }
+    SectionTitle("读书热力图")
+    ReadingHeatmap(activityTimestamps)
     SectionTitle("快捷入口")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         QuickAction("▤", "打开书架", "library", onNavigate, Modifier.weight(1f)); QuickAction("⌁", "时间轴", "timeline", onNavigate, Modifier.weight(1f)); QuickAction("✦", "问 AI", "ai", onNavigate, Modifier.weight(1f))
@@ -198,14 +208,67 @@ private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, onNavigate: (
     thoughts.take(3).forEach { ThoughtCard(it.content, listOf(it.date, it.source).filter(String::isNotBlank).joinToString(" · "), "#${it.mood}") }
 }
 
-@Composable private fun DashboardMetric(label: String, value: String, unit: String, modifier: Modifier) {
-    Card(modifier.border(0.5.dp, Line, RoundedCornerShape(14.dp)), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+@Composable private fun DashboardMetric(label: String, value: String, unit: String, background: Color, modifier: Modifier) {
+    Card(modifier.border(0.5.dp, Line, RoundedCornerShape(14.dp)), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = background)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
             Text(label, color = Muted, fontSize = 11.sp)
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
                 Text(value, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                 Text(unit, color = Faint, fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, bottom = 3.dp))
             }
+        }
+    }
+}
+
+@Composable private fun BookCover(book: Book, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(9.dp)
+    Box(modifier.clip(shape).background(SoftBlue).border(0.5.dp, Line, shape), contentAlignment = Alignment.Center) {
+        if (!book.coverUrl.isNullOrBlank()) {
+            AsyncImage(model = book.coverUrl, contentDescription = "《${book.title}》封面", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text(book.title.take(4), color = Ink, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(8.dp))
+        }
+    }
+}
+
+@Composable private fun ReadingHeatmap(timestamps: List<Long>) {
+    val month = YearMonth.now()
+    val zone = ZoneId.systemDefault()
+    val counts = timestamps.mapNotNull { raw ->
+        runCatching { Instant.ofEpochSecond(if (raw > 10_000_000_000L) raw / 1000 else raw).atZone(zone).toLocalDate() }.getOrNull()
+    }.filter { YearMonth.from(it) == month }.groupingBy { it.dayOfMonth }.eachCount()
+    val activeDays = counts.size
+    val maxCount = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+    Card(Modifier.fillMaxWidth().border(0.5.dp, Line, RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${month.year} 年 ${month.monthValue} 月", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("活跃 $activeDays 天", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 6.dp)) {
+                listOf("一", "二", "三", "四", "五", "六", "日").forEach { Text(it, Modifier.weight(1f), color = Faint, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+            val offset = LocalDate.of(month.year, month.monthValue, 1).dayOfWeek.value - 1
+            val cells = List(offset) { 0 } + (1..month.lengthOfMonth()).toList()
+            cells.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    week.forEach { day ->
+                        val count = counts[day] ?: 0
+                        val color = when {
+                            day == 0 -> Color.Transparent
+                            count == 0 -> Color(0xFFF0F2F7)
+                            count.toFloat() / maxCount < .34f -> Color(0xFFC8D2E8)
+                            count.toFloat() / maxCount < .67f -> Color(0xFF788EBB)
+                            else -> Ink
+                        }
+                        Box(Modifier.weight(1f).height(30.dp).background(color, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                            if (day > 0) Text("$day", color = if (count.toFloat() / maxCount >= .67f) Color.White else Muted, fontSize = 9.sp)
+                        }
+                    }
+                    repeat(7 - week.size) { Spacer(Modifier.weight(1f).height(30.dp)) }
+                }
+            }
+            Text("颜色越深，表示当天产生的划线、读后想法或个人记录越多。", color = Faint, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }
@@ -238,7 +301,7 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
         books.forEach { book ->
             Card(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onOpen(book) }, shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(58.dp).height(78.dp).background(Ink, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("书", color = Gold, fontFamily = FontFamily.Serif, fontSize = 24.sp) }
+                    BookCover(book, Modifier.width(58.dp).height(82.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(book.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text("${if (book.source == "weread") "微信读书" else "本地导入"} · 已阅读 ${(book.progress * 100).toInt()}%", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 5.dp))

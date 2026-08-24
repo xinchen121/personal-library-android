@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
-data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0)
+data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null)
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
@@ -55,7 +55,7 @@ data class ProfileCard(val id: String, val statement: String, val layer: String,
 data class ProfileEvidenceCard(val source: String, val content: String, val date: String)
 data class ProfileDetailCard(val profile: ProfileCard, val evidence: List<ProfileEvidenceCard>)
 data class MainUiState(
-    val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val selectedBook: Book? = null,
+    val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val activityTimestamps: List<Long> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
@@ -104,11 +104,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             combine(repository.books, repository.thoughts, repository.analysisChunkCount) { books, thoughts, count ->
-                val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount) }
+                val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }
                 val mappedThoughts = thoughts.map { Thought(it.id, it.content, it.source, it.mood, formatDate(it.createdAt)) }
                 Triple(mappedBooks, mappedThoughts, count)
             }.collect { (books, thoughts, count) -> _uiState.update { it.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
         }
+        viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
         viewModelScope.launch {

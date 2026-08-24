@@ -22,10 +22,10 @@ private val LightColorScheme = lightColorScheme(
     primary = Purple40,
     secondary = PurpleGrey40,
     tertiary = Pink40,
-    background = Color(0xFFFAF6E9),
-    surface = Color(0xFFFFFCF6),
-    onBackground = Color(0xFF414969),
-    onSurface = Color(0xFF414969),
+    background = Color(0xFFF3F5FA),
+    surface = Color(0xFFFCFDFF),
+    onBackground = Color(0xFF344A78),
+    onSurface = Color(0xFF344A78),
 
     /* Other default colors to override
     background = Color(0xFFFFFBFE),

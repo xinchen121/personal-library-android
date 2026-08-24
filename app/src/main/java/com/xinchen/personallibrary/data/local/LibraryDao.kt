@@ -15,6 +15,9 @@ interface LibraryDao {
     @Query("SELECT * FROM thoughts ORDER BY createdAt DESC")
     fun observeThoughts(): Flow<List<ThoughtEntity>>
 
+    @Query("SELECT createdAt FROM highlights UNION ALL SELECT createdAt FROM reflections UNION ALL SELECT CAST(createdAt / 1000 AS INTEGER) AS createdAt FROM thoughts")
+    fun observeActivityTimestamps(): Flow<List<Long>>
+
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY chapterUid, createdAt")
     suspend fun getHighlights(bookId: String): List<HighlightEntity>
 

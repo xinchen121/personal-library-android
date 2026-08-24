@@ -28,6 +28,7 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     private val analysisIndexer = LocalAnalysisIndexer(dao)
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val thoughts: Flow<List<ThoughtEntity>> = dao.observeThoughts()
+    val activityTimestamps: Flow<List<Long>> = dao.observeActivityTimestamps()
     val analysisChunkCount: Flow<Int> = dao.observeEvidenceChunkCount()
     data class ConversationItem(val message: ConversationMessageEntity, val citations: List<MessageCitationView>, val sections: List<MessageAnswerSectionEntity>, val sectionCitations: List<AnswerSectionCitationEntity>)
     private val activeConversationId = MutableStateFlow("main")
