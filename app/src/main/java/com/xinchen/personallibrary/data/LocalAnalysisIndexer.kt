@@ -61,7 +61,7 @@ class LocalAnalysisIndexer(private val dao: LibraryDao) {
                     val isUser = message.role == "USER"
                     add(
                         Draft(
-                            evidence("conversation_message", "${message.id}:$index", null, "AI对话", "", text, message.createdAt),
+                            evidence(if (isUser) "conversation_message" else "assistant_message", "${message.id}:$index", null, "AI对话", "", text, message.createdAt),
                             layer = if (isUser) "OPINION" else "INFERENCE",
                             authorType = if (isUser) "USER" else "AI",
                             cognitiveContent = text,

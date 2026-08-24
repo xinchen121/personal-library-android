@@ -48,6 +48,8 @@ class CitationRepository(private val dao: LibraryDao) {
         "reflection" -> "微信读书想法"
         "thought" -> "你的个人想法"
         "conversation_message" -> "AI 对话"
+        "assistant_message" -> "AI 回答"
+        "conversation_summary" -> "会话摘要"
         else -> "本地证据"
     }
 

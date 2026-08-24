@@ -96,7 +96,7 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM evidence_chunks")
     suspend fun getEvidenceChunkCount(): Int
 
-    @Query("SELECT e.* FROM evidence_chunks e LEFT JOIN profile_source_state s ON s.evidenceChunkId = e.id WHERE e.sourceType != 'tool_doc' AND (s.evidenceChunkId IS NULL OR s.contentHash != e.contentHash) ORDER BY e.id LIMIT :limit")
+    @Query("SELECT e.* FROM evidence_chunks e LEFT JOIN profile_source_state s ON s.evidenceChunkId = e.id WHERE e.sourceType NOT IN ('tool_doc', 'conversation_summary', 'assistant_message', 'highlight') AND (s.evidenceChunkId IS NULL OR s.contentHash != e.contentHash) ORDER BY e.id LIMIT :limit")
     suspend fun getEvidenceNeedingProfile(limit: Int): List<EvidenceChunkEntity>
 
     @Query("SELECT * FROM evidence_chunks WHERE sourceType = 'tool_doc' AND (normalizedContent LIKE '%' || :query || '%' OR chapterTitle LIKE '%' || :query || '%') ORDER BY chapterTitle LIMIT :limit")

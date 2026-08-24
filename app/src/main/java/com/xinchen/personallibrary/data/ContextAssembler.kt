@@ -30,11 +30,13 @@ object ContextAssembler {
         }
         val recent = recentReversed.asReversed()
         val omitted = messages.dropLast(recent.size)
-        val historySummary = omitted.takeLast(12).joinToString("\n") { message ->
+        val rawHistorySummary = omitted.takeLast(12).joinToString("\n") { message ->
             "${if (message.role.equals("USER", true)) "用户" else "助手"}：${message.content.take(160)}"
-        }.take(1_500)
-        val total = evidence.sumOf { it.content.length } + profiles.sumOf { it.content.length } + recent.sumOf { it.content.length } + historySummary.length
-        return AssembledContext(evidence, profiles, recent, historySummary, total.coerceAtMost(TOTAL_BUDGET))
+        }
+        val used = evidence.sumOf { it.content.length } + profiles.sumOf { it.content.length } + recent.sumOf { it.content.length }
+        val historySummary = rawHistorySummary.take((TOTAL_BUDGET - used).coerceIn(0, 1_000))
+        val total = used + historySummary.length
+        return AssembledContext(evidence, profiles, recent, historySummary, total)
     }
 
     private fun <T> takeWithin(items: List<T>, budget: Int, content: (T) -> String): List<T> {
