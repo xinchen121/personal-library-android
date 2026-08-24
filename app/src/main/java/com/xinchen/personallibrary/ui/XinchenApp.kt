@@ -141,9 +141,9 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
-            composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
+            composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
@@ -640,13 +640,25 @@ private fun CitationDetailScreen(detail: com.xinchen.personallibrary.data.Citati
 }
 
 @Composable
-private fun RetrievalTraceScreen(query: String, tools: List<ToolTrace>, trace: List<RetrievalTrace>, evidenceCount: Int, profileCount: Int, messageCount: Int, modelName: String, onBack: () -> Unit) = Page("本次任务是怎样工作的", "工具与检索过程", "这里展示本次问题执行的本地工具、语义召回以及实际发送给模型的内容。") {
+private fun RetrievalTraceScreen(query: String, agentSteps: List<AgentStepTrace>, tools: List<ToolTrace>, trace: List<RetrievalTrace>, evidenceCount: Int, profileCount: Int, messageCount: Int, modelName: String, onBack: () -> Unit) = Page("本次任务是怎样工作的", "工具与检索过程", "这里展示 Planner 的动作决策、工具 Observation、语义召回以及实际发送给模型的内容。") {
     Text("← 返回对话", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onBack() })
     Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(17.dp)) {
             Text("用户问题", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(query.ifBlank { "尚未进行检索" }, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
-            Text(if (trace.isEmpty()) "本次由本地工具直接回答，没有调用大模型" else "发送给 $modelName：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+            Text(when { trace.isNotEmpty() -> "发送给 $modelName：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话"; agentSteps.isNotEmpty() -> "由 $modelName 动态选择下一步，最多执行 3 次只读工具"; else -> "本次由本地规则或工具直接回答" }, color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+        }
+    }
+    if (agentSteps.isNotEmpty()) {
+        SectionTitle("Planner 决策 · ${agentSteps.size} 步")
+        agentSteps.forEach { item ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = SoftPurple)) {
+                Column(Modifier.padding(15.dp)) {
+                    Text("第 ${item.step} 步 · ${agentActionLabel(item.action)}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (!item.toolId.isNullOrBlank()) Text("工具：${item.toolId}", color = Gold, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                    Text(item.reason, color = Muted, fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
         }
     }
     if (tools.isNotEmpty()) {
@@ -679,6 +691,15 @@ private fun RetrievalTraceScreen(query: String, tools: List<ToolTrace>, trace: L
             }
         }
     }
+}
+
+private fun agentActionLabel(action: String): String = when (action) {
+    "CALL_TOOL" -> "调用工具"
+    "USE_PERSONAL_RAG" -> "检索个人知识"
+    "ANSWER_GENERAL" -> "通用模型回答"
+    "ANSWER_FROM_TOOLS" -> "根据工具结果回答"
+    "REFUSE" -> "安全拒绝"
+    else -> action
 }
 
 private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType) {

@@ -23,6 +23,14 @@ object ToolRegistry {
         ToolDefinition("list_capabilities", "列出系统能力", "说明当前可以执行的工具"),
     )
 
+    private val dynamicExecutableIds = setOf(
+        "get_library_stats", "list_books", "get_book_stats", "get_book_notes",
+        "keyword_search", "count_keyword_occurrences", "get_long_term_profile",
+        "search_conversations", "get_timeline", "list_capabilities",
+    )
+    val dynamicDefinitions: List<ToolDefinition>
+        get() = definitions.filter { it.risk == ToolRisk.READ_ONLY && it.id in dynamicExecutableIds }
+
     fun match(input: String): ToolMatch? = when {
         listOf("你会什么", "能做什么", "有哪些工具", "功能有哪些").any(input::contains) -> ToolMatch("list_capabilities", .98f, "明确询问系统能力")
         else -> null

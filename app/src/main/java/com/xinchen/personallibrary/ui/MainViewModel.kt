@@ -19,8 +19,12 @@ import com.xinchen.personallibrary.data.ChatRouter
 import com.xinchen.personallibrary.data.ChatRoute
 import com.xinchen.personallibrary.data.GreetingTemplatePool
 import com.xinchen.personallibrary.data.AgentPlanner
+import com.xinchen.personallibrary.data.AgentAction
+import com.xinchen.personallibrary.data.AgentObservation
+import com.xinchen.personallibrary.data.AgentRepository
 import com.xinchen.personallibrary.data.LocalToolExecutor
 import com.xinchen.personallibrary.data.ToolExecutionResult
+import com.xinchen.personallibrary.data.ToolEvidence
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
@@ -54,6 +58,7 @@ data class AnswerSectionCard(val statement: String, val citations: List<Citation
 data class ChatMessage(val id: String, val role: String, val content: String, val date: String, val citations: List<CitationCard> = emptyList(), val keyPoints: List<AnswerSectionCard> = emptyList(), val counterEvidence: List<AnswerSectionCard> = emptyList(), val uncertainty: String? = null)
 data class RetrievalTrace(val ownerType: String, val ownerId: String, val layer: String, val status: String, val source: String, val content: String, val score: Float, val sentToAi: Boolean)
 data class ToolTrace(val toolId: String, val name: String, val reason: String, val resultSummary: String, val durationMs: Long, val succeeded: Boolean)
+data class AgentStepTrace(val step: Int, val action: String, val reason: String, val toolId: String? = null)
 data class ProfileCard(val id: String, val statement: String, val layer: String, val status: String, val confidence: Float, val updatedAt: String)
 data class ProfileEvidenceCard(val source: String, val content: String, val date: String)
 data class ProfileDetailCard(val profile: ProfileCard, val evidence: List<ProfileEvidenceCard>)
@@ -67,7 +72,7 @@ data class MainUiState(
     val aiError: String? = null,
     val chatMessages: List<ChatMessage> = emptyList(), val pendingUserMessage: String? = null,
     val selectedCitation: CitationDetail? = null, val isCitationLoading: Boolean = false,
-    val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(), val toolTrace: List<ToolTrace> = emptyList(),
+    val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(), val toolTrace: List<ToolTrace> = emptyList(), val agentTrace: List<AgentStepTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
@@ -80,6 +85,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val embeddingRepository = EmbeddingRepository(dao, EmbeddingGateway.create())
     private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
     private val profileRepository = ProfileRepository(dao, AiGateway.create())
+    private val agentRepository = AgentRepository(AiGateway.create())
     private val citationRepository = CitationRepository(dao)
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val localToolExecutor = LocalToolExecutor(dao)
@@ -328,7 +334,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val response = GreetingTemplatePool.render()
             viewModelScope.launch {
                 persistLocalResponse(query.trim(), response)
-                _uiState.update { it.copy(aiAnswer = response, aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList()) }
+                _uiState.update { it.copy(aiAnswer = response, aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
             }
             return
         }
@@ -336,13 +342,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             executeToolPlan(query)
             return
         }
+        if (initialRoute.route == ChatRoute.GENERAL_MODEL) {
+            executeGeneralModel(query, initialRoute.reason)
+            return
+        }
+        if (initialRoute.route == ChatRoute.AGENT) {
+            executeDynamicAgent(query)
+            return
+        }
+        executePersonalRag(query)
+    }
+
+    private fun executeGeneralModel(query: String, reason: String) {
+        val workerUrl = embeddingSettings.getWorkerUrl()
+        if (workerUrl.isBlank()) return message("AI Worker 尚未配置")
+        viewModelScope.launch {
+            val steps = listOf(AgentStepTrace(1, AgentAction.ANSWER_GENERAL.name, reason))
+            _uiState.update { it.copy(isAnswering = true, activeToolName = "正在生成通用回答", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = steps, sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            runCatching { agentRepository.generalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query) }
+                .onSuccess { finishAgentAnswer(query, it, emptyList(), emptyList(), steps) }
+                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "通用模型回答失败") } }
+        }
+    }
+
+    private fun executePersonalRag(query: String) {
         val state = _uiState.value
         val modelPath = embeddingSettings.getModelPath()
         val tokenizerPath = embeddingSettings.getTokenizerPath()
-        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先在设置中导入本地 Embedding 模型")
-        if (state.embeddedChunkCount == 0) return message("请先在设置中生成片段向量")
+        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) {
+            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
+            return message("请先在设置中导入本地 Embedding 模型")
+        }
+        if (state.embeddedChunkCount == 0) {
+            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
+            return message("请先在设置中生成片段向量")
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isAnswering = true, activeToolName = null, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            _uiState.update { it.copy(isAnswering = true, activeToolName = "正在检索个人知识", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
                 .onSuccess { results ->
                     val candidates = RetrievalPolicy.candidates(results)
@@ -355,7 +391,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (source.isNotBlank()) append("\n\n来源：").append(source)
                         }
                         updateRetrievalTrace(results, listOf(hit))
-                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
+                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
                         launch { persistLocalResponse(query, response, hit) }
                         return@onSuccess
                     }
@@ -363,7 +399,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (workerUrl.isBlank()) {
                         val selected = RetrievalPolicy.fallbackSelection(candidates)
                         updateRetrievalTrace(results, selected)
-                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
+                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
                     } else {
                         runCatching {
                             val selected = profileRepository.rerank(workerUrl, query, candidates, workerAuthorization(), selectedModelId())
@@ -372,7 +408,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                             .onSuccess { answer ->
                                 val (selected, groundedAnswer) = answer
-                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
+                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
                                 val now = System.currentTimeMillis()
                                 val assistantMessageId = UUID.randomUUID().toString()
                                 val selectedById = selected.associateBy { "${it.ownerType}:${it.ownerId}" }
@@ -397,22 +433,108 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             .onFailure { error ->
                                 Log.e("XinchenAi", "DeepSeek answer failed", error)
-                                _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "AI回答失败：${error.message ?: "未知错误"}") }
+                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "AI回答失败：${error.message ?: "未知错误"}") }
                             }
                     }
                 }
                 .onFailure { error ->
                     Log.e("XinchenAi", "Local semantic retrieval failed", error)
-                    _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
+                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
                 }
         }
+    }
+
+    private fun executeDynamicAgent(query: String) {
+        val workerUrl = embeddingSettings.getWorkerUrl()
+        if (workerUrl.isBlank()) {
+            executePersonalRag(query)
+            return
+        }
+        viewModelScope.launch {
+            val observations = mutableListOf<AgentObservation>()
+            val toolTraces = mutableListOf<ToolTrace>()
+            val agentTraces = mutableListOf<AgentStepTrace>()
+            val executedCalls = mutableSetOf<String>()
+            _uiState.update { it.copy(isAnswering = true, activeToolName = "正在规划下一步", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            runCatching {
+                repeat(3) { index ->
+                    _uiState.update { it.copy(activeToolName = "正在规划第 ${index + 1} 步") }
+                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    agentTraces += AgentStepTrace(index + 1, decision.action.name, decision.reason, decision.toolId.ifBlank { null })
+                    _uiState.update { it.copy(agentTrace = agentTraces.toList()) }
+                    when (decision.action) {
+                        AgentAction.CALL_TOOL -> {
+                            val callQuery = decision.arguments["query"].orEmpty().ifBlank { query }
+                            val signature = "${decision.toolId}:$callQuery"
+                            if (!executedCalls.add(signature)) {
+                                val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                                finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
+                                return@launch
+                            }
+                            val definition = com.xinchen.personallibrary.data.ToolRegistry.dynamicDefinitions.firstOrNull { it.id == decision.toolId }
+                                ?: error("Planner 选择了不可执行的工具")
+                            _uiState.update { it.copy(activeToolName = definition.name) }
+                            val started = System.nanoTime()
+                            val result = localToolExecutor.execute(com.xinchen.personallibrary.data.ToolCall(definition.id, mapOf("query" to callQuery)))
+                            val duration = (System.nanoTime() - started) / 1_000_000
+                            observations += AgentObservation(result.toolId, result.content, result.evidence)
+                            toolTraces += ToolTrace(result.toolId, definition.name, decision.reason, result.content.lineSequence().firstOrNull().orEmpty().take(120), duration, true)
+                            _uiState.update { it.copy(toolTrace = toolTraces.toList()) }
+                        }
+                        AgentAction.USE_PERSONAL_RAG -> {
+                            _uiState.update { it.copy(agentTrace = agentTraces.toList(), toolTrace = toolTraces.toList()) }
+                            executePersonalRag(query)
+                            return@launch
+                        }
+                        AgentAction.ANSWER_GENERAL -> {
+                            _uiState.update { it.copy(activeToolName = "正在生成通用回答") }
+                            val answer = agentRepository.generalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query)
+                            finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
+                            return@launch
+                        }
+                        AgentAction.ANSWER_FROM_TOOLS -> {
+                            require(observations.isNotEmpty()) { "尚无工具结果可供整理" }
+                            _uiState.update { it.copy(activeToolName = "正在整理工具结果") }
+                            val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                            finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
+                            return@launch
+                        }
+                        AgentAction.REFUSE -> {
+                            val response = "这个请求无法在当前只读工具和安全边界内完成。"
+                            persistLocalResponse(query, response)
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "HIGH", agentTrace = agentTraces.toList()) }
+                            return@launch
+                        }
+                    }
+                }
+                if (observations.isNotEmpty()) {
+                    val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
+                } else error("Planner 未能在三步内完成任务")
+            }.onFailure { error ->
+                Log.e("XinchenAi", "Dynamic ReAct failed", error)
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "动态工具调度失败", toolTrace = toolTraces, agentTrace = agentTraces) }
+            }
+        }
+    }
+
+    private suspend fun finishAgentAnswer(
+        query: String,
+        answer: com.xinchen.personallibrary.data.GroundedAnswer,
+        observations: List<AgentObservation>,
+        tools: List<ToolTrace>,
+        steps: List<AgentStepTrace>,
+    ) {
+        val evidence = observations.flatMap(AgentObservation::evidence).distinctBy(ToolEvidence::ownerId)
+        persistStructuredAgentResponse(query, answer, evidence)
+        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty, aiError = null, toolTrace = tools, agentTrace = steps) }
     }
 
     private fun executeToolPlan(query: String) {
         val plan = AgentPlanner.plan(query) ?: return
         viewModelScope.launch {
             val firstToolName = plan.calls.firstOrNull()?.let { com.xinchen.personallibrary.data.ToolRegistry.definition(it.toolId)?.name ?: it.toolId }
-            _uiState.update { it.copy(isAnswering = true, activeToolName = firstToolName, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            _uiState.update { it.copy(isAnswering = true, activeToolName = firstToolName, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             val traces = mutableListOf<ToolTrace>()
             val results = mutableListOf<ToolExecutionResult>()
             runCatching {
@@ -482,6 +604,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             MessageCitationEntity(assistantId, "EVIDENCE:${item.ownerId}", "EVIDENCE", item.ownerId, "本地工具精确读取", index, item.bookTitle, item.chapterTitle, item.content)
         }
         repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, response, citations)
+        repository.rebuildAnalysisIndex()
+        if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
+    }
+
+    private suspend fun persistStructuredAgentResponse(
+        query: String,
+        answer: com.xinchen.personallibrary.data.GroundedAnswer,
+        evidence: List<ToolEvidence>,
+    ) {
+        val assistantId = UUID.randomUUID().toString()
+        val evidenceById = evidence.associateBy { "EVIDENCE:${it.ownerId}" }
+        val citations = answer.citations.mapIndexedNotNull { index, citation -> evidenceById[citation.citationId]?.let { item ->
+            MessageCitationEntity(assistantId, citation.citationId, "EVIDENCE", item.ownerId, citation.reason, index, item.bookTitle, item.chapterTitle, item.content)
+        } }
+        val sections = buildList {
+            answer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "KEY_POINT", index, point.statement)) }
+            answer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "COUNTER_EVIDENCE", index, point.statement)) }
+            add(MessageAnswerSectionEntity(assistantId, "UNCERTAINTY", 0, answer.uncertainty))
+        }
+        val links = buildList {
+            answer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantId, "KEY_POINT", index, it.citationId)) } }
+            answer.counterEvidence.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantId, "COUNTER_EVIDENCE", index, it.citationId)) } }
+        }
+        repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, answer.answer, citations, sections, links)
         repository.rebuildAnalysisIndex()
         if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
     }

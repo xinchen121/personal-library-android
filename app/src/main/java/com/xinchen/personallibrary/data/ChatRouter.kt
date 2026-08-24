@@ -1,6 +1,6 @@
 package com.xinchen.personallibrary.data
 
-enum class ChatRoute { TEMPLATE, DIRECT_SEARCH, TOOL, RAG }
+enum class ChatRoute { TEMPLATE, DIRECT_SEARCH, TOOL, GENERAL_MODEL, AGENT, RAG }
 
 data class RouteDecision(val route: ChatRoute, val confidence: Float, val reason: String, val toolId: String? = null)
 
@@ -8,6 +8,8 @@ object ChatRouter {
     private val memoryCues = listOf("上次", "之前", "最近", "记得", "我是不是", "我的", "变化")
     private val actionCues = listOf("同步", "切换", "打开", "删除", "结束", "更新", "生成", "帮我")
     private val greetings = setOf("你好", "您好", "嗨", "hi", "hello", "早上好", "早安", "下午好", "晚上好", "晚安")
+    private val personalCues = listOf("我", "我的", "书架", "笔记", "划线", "画像", "时间轴", "上次", "之前", "本地", "知识库")
+    private val obviousGeneralCues = listOf("是什么", "什么意思", "怎么定义", "请翻译", "翻译成", "谁发明", "谁提出", "公式", "定律")
 
     fun decide(input: String): RouteDecision {
         val text = input.trim()
@@ -18,7 +20,10 @@ object ChatRouter {
             val call = plan.calls.first()
             return RouteDecision(ChatRoute.TOOL, .96f, plan.reason, call.toolId)
         }
-        return RouteDecision(ChatRoute.RAG, .70f, "需要检索个人知识后判断是否可直接回答")
+        if (personalCues.none(text::contains) && obviousGeneralCues.any(text::contains)) {
+            return RouteDecision(ChatRoute.GENERAL_MODEL, .94f, "明显的一般知识问题，不读取个人知识库")
+        }
+        return RouteDecision(ChatRoute.AGENT, .70f, "交给动态 Planner 判断通用模型、个人检索或只读工具")
     }
 
     fun afterRetrieval(query: String, hits: List<LayeredSemanticHit>): RouteDecision {

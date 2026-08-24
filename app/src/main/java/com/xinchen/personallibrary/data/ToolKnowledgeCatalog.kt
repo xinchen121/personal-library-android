@@ -13,6 +13,22 @@ data class ToolKnowledge(
 object ToolKnowledgeCatalog {
     val entries = listOf(
         ToolKnowledge(
+            id = "plan_next_agent_step",
+            name = "动态 ReAct 规划",
+            description = """用途：根据用户问题和此前工具 Observation，每次选择一个下一步动作，最多循环三步。
+输出：调用一个只读工具、进入个人 RAG、进入通用模型、整理工具结果或安全拒绝。
+副作用：无；只记录动作、工具名和简短可审计理由，不保存模型隐藏思维链。
+限制：只允许 Android 已实现的只读工具白名单；写操作不能由模型自主触发。""",
+        ),
+        ToolKnowledge(
+            id = "answer_general",
+            name = "通用模型回答",
+            description = """用途：回答不依赖用户私人数据的一般知识、公开知识、翻译或写作问题。
+触发条件：明显通用问题由本地 GENERAL_MODEL 路由直接进入；模糊问题由动态 Planner 判断。
+输入：仅用户问题。
+副作用：保存本轮对话，不读取或发送书架、笔记、画像、历史对话和本地语义检索结果。""",
+        ),
+        ToolKnowledge(
             id = "get_library_stats",
             name = "精确统计图书馆",
             description = """用途：直接从本地数据库统计书籍、包含笔记的书籍、划线、书籍想法和个人记录数量。
