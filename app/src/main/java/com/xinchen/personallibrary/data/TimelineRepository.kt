@@ -44,7 +44,7 @@ data class TimelinePeriod(
 )
 
 class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
-    companion object { private const val MAX_EVIDENCE = 180 }
+    companion object { private const val MAX_EVIDENCE = 72 }
 
     val periods: Flow<List<TimelinePeriod>> = combine(
         dao.observeTimelinePeriods(),
