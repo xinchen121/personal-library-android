@@ -1,0 +1,30 @@
+package com.xinchen.personallibrary.data
+
+enum class ChatRoute { TEMPLATE, DIRECT_SEARCH, TOOL, RAG }
+
+data class RouteDecision(val route: ChatRoute, val confidence: Float, val reason: String, val toolId: String? = null)
+
+object ChatRouter {
+    private val memoryCues = listOf("上次", "之前", "最近", "记得", "我是不是", "我的", "变化")
+    private val actionCues = listOf("同步", "切换", "打开", "删除", "结束", "更新", "生成", "帮我")
+    private val greetings = setOf("你好", "您好", "嗨", "hi", "hello", "早上好", "早安", "下午好", "晚上好", "晚安")
+
+    fun decide(input: String): RouteDecision {
+        val text = input.trim()
+        val normalized = text.lowercase().replace(Regex("[！!。,.，？?~～\\s]"), "")
+        val hasContextCue = (memoryCues + actionCues).any(text::contains)
+        if (!hasContextCue && normalized in greetings) return RouteDecision(ChatRoute.TEMPLATE, .99f, "高置信度纯问候")
+        ToolRegistry.match(text)?.let { return RouteDecision(ChatRoute.TOOL, it.confidence, it.reason, it.toolId) }
+        return RouteDecision(ChatRoute.RAG, .70f, "需要检索个人知识后判断是否可直接回答")
+    }
+
+    fun afterRetrieval(query: String, hits: List<LayeredSemanticHit>): RouteDecision {
+        if (hits.isEmpty()) return RouteDecision(ChatRoute.RAG, .55f, "没有高置信度直接结果")
+        val first = hits[0].score
+        val second = hits.getOrNull(1)?.score ?: 0f
+        val asksForSynthesis = listOf("为什么", "如何", "总结", "比较", "分析", "建议", "变化", "关系").any(query::contains)
+        return if (!asksForSynthesis && first >= .88f && first - second >= .08f)
+            RouteDecision(ChatRoute.DIRECT_SEARCH, first, "唯一高置信度本地结果")
+        else RouteDecision(ChatRoute.RAG, first, "需要综合多条证据或解释")
+    }
+}

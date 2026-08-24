@@ -15,6 +15,10 @@ import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
+import com.xinchen.personallibrary.data.ChatRouter
+import com.xinchen.personallibrary.data.ChatRoute
+import com.xinchen.personallibrary.data.GreetingTemplatePool
+import com.xinchen.personallibrary.data.ToolRegistry
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
@@ -310,6 +314,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun semanticSearch(query: String) {
         if (query.isBlank()) return
+        val initialRoute = ChatRouter.decide(query)
+        if (initialRoute.route == ChatRoute.TEMPLATE || initialRoute.route == ChatRoute.TOOL) {
+            val response = if (initialRoute.route == ChatRoute.TEMPLATE) GreetingTemplatePool.render() else ToolRegistry.execute(requireNotNull(initialRoute.toolId)).content
+            viewModelScope.launch {
+                persistLocalResponse(query.trim(), response)
+                _uiState.update { it.copy(aiAnswer = response, aiError = null, retrievalQuery = query, retrievalTrace = emptyList()) }
+            }
+            return
+        }
         val state = _uiState.value
         val modelPath = embeddingSettings.getModelPath()
         val tokenizerPath = embeddingSettings.getTokenizerPath()
@@ -320,6 +333,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
                 .onSuccess { results ->
                     val candidates = RetrievalPolicy.candidates(results)
+                    val directDecision = ChatRouter.afterRetrieval(query, candidates)
+                    if (directDecision.route == ChatRoute.DIRECT_SEARCH) {
+                        val hit = candidates.first()
+                        val response = buildString {
+                            append("我在本地知识库中找到了这条内容：\n\n").append(hit.content)
+                            val source = listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · ")
+                            if (source.isNotBlank()) append("\n\n来源：").append(source)
+                        }
+                        updateRetrievalTrace(results, listOf(hit))
+                        _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiAnswer = response, answerUncertainty = "LOW", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
+                        launch { persistLocalResponse(query, response, hit) }
+                        return@onSuccess
+                    }
                     val workerUrl = embeddingSettings.getWorkerUrl()
                     if (workerUrl.isBlank()) {
                         val selected = RetrievalPolicy.fallbackSelection(candidates)
@@ -367,6 +393,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(isAnswering = false, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
                 }
         }
+    }
+
+    private suspend fun persistLocalResponse(query: String, response: String, hit: com.xinchen.personallibrary.data.LayeredSemanticHit? = null) {
+        val assistantId = UUID.randomUUID().toString()
+        val citations = hit?.let { item ->
+            listOf(MessageCitationEntity(assistantId, "${item.ownerType}:${item.ownerId}", item.ownerType, item.ownerId, "本地高置信度直接命中", 0, item.bookTitle, item.chapterTitle, item.content))
+        }.orEmpty()
+        repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, response, citations)
+        repository.rebuildAnalysisIndex()
+        if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
     }
 
     fun endConversation() {
