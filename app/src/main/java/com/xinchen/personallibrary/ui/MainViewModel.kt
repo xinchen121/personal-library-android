@@ -92,7 +92,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
-        if (apiKeyStore.getAiWorkerToken() == null && BuildConfig.FRIEND_APP_AUTH_TOKEN.length >= 24) {
+        // 朋友测试版的访问令牌由私有构建配置提供。每次启动都与构建值同步，
+        // 避免 Cloudflare 轮换令牌后，升级安装仍继续使用 SharedPreferences 中的旧值。
+        if (BuildConfig.FRIEND_APP_AUTH_TOKEN.length >= 24 &&
+            apiKeyStore.getAiWorkerToken() != BuildConfig.FRIEND_APP_AUTH_TOKEN
+        ) {
             apiKeyStore.saveAiWorkerToken(BuildConfig.FRIEND_APP_AUTH_TOKEN)
         }
         viewModelScope.launch {
