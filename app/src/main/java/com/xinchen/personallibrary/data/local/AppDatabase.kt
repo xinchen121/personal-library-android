@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class], version = 9, exportSchema = true)
+@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 10, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -94,6 +94,29 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `conversation_summaries` (`conversationId` TEXT NOT NULL, `title` TEXT NOT NULL, `summary` TEXT NOT NULL, `keyPoints` TEXT NOT NULL, `openItems` TEXT NOT NULL, `messageCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`))")
+            }
+        }
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recommendation_batches` (`id` TEXT NOT NULL, `surface` TEXT NOT NULL, `contextHash` TEXT NOT NULL, `profileVersion` TEXT NOT NULL, `timelinePeriodId` TEXT, `algorithmVersion` TEXT NOT NULL, `modelProvider` TEXT, `generatedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_batches_surface` ON `recommendation_batches` (`surface`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_batches_expiresAt` ON `recommendation_batches` (`expiresAt`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `book_recommendations` (`id` TEXT NOT NULL, `batchId` TEXT NOT NULL, `bookId` TEXT NOT NULL, `surface` TEXT NOT NULL, `fitType` TEXT NOT NULL, `score` REAL NOT NULL, `reasonNow` TEXT NOT NULL, `matchedTopics` TEXT NOT NULL, `caveat` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_recommendations_batchId` ON `book_recommendations` (`batchId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_recommendations_bookId` ON `book_recommendations` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_recommendations_surface` ON `book_recommendations` (`surface`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_recommendations_status` ON `book_recommendations` (`status`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `book_relations` (`sourceBookId` TEXT NOT NULL, `targetBookId` TEXT NOT NULL, `relationType` TEXT NOT NULL, `summary` TEXT NOT NULL, `commonPoints` TEXT NOT NULL, `conflictingPoints` TEXT NOT NULL, `confidence` REAL NOT NULL, `algorithmVersion` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`sourceBookId`, `targetBookId`, `relationType`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_relations_sourceBookId` ON `book_relations` (`sourceBookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_relations_targetBookId` ON `book_relations` (`targetBookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_book_relations_updatedAt` ON `book_relations` (`updatedAt`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recommendation_evidence` (`targetType` TEXT NOT NULL, `targetId` TEXT NOT NULL, `evidenceType` TEXT NOT NULL, `evidenceId` TEXT NOT NULL, `reason` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, PRIMARY KEY(`targetType`, `targetId`, `evidenceType`, `evidenceId`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_evidence_targetType_targetId` ON `recommendation_evidence` (`targetType`, `targetId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_evidence_evidenceType_evidenceId` ON `recommendation_evidence` (`evidenceType`, `evidenceId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recommendation_feedback` (`id` TEXT NOT NULL, `recommendationId` TEXT, `bookId` TEXT NOT NULL, `action` TEXT NOT NULL, `detail` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_recommendationId` ON `recommendation_feedback` (`recommendationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_bookId` ON `recommendation_feedback` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_action` ON `recommendation_feedback` (`action`)")
             }
         }
     }

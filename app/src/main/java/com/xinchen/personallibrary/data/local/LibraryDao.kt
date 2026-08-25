@@ -9,6 +9,48 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LibraryDao {
+    @Query("SELECT * FROM recommendation_batches WHERE surface = :surface AND expiresAt > :now ORDER BY generatedAt DESC LIMIT 1")
+    suspend fun getActiveRecommendationBatch(surface: String, now: Long = System.currentTimeMillis()): RecommendationBatchEntity?
+
+    @Query("SELECT * FROM book_recommendations WHERE batchId = :batchId AND status = 'ACTIVE' ORDER BY ordinal")
+    suspend fun getRecommendationsForBatch(batchId: String): List<BookRecommendationEntity>
+
+    @Query("SELECT * FROM book_recommendations WHERE surface = :surface AND status = 'ACTIVE' ORDER BY createdAt DESC, ordinal")
+    fun observeRecommendations(surface: String): Flow<List<BookRecommendationEntity>>
+
+    @Query("SELECT * FROM book_relations WHERE sourceBookId = :bookId ORDER BY confidence DESC, updatedAt DESC")
+    fun observeBookRelations(bookId: String): Flow<List<BookRelationEntity>>
+
+    @Query("SELECT * FROM book_relations WHERE sourceBookId = :bookId ORDER BY confidence DESC, updatedAt DESC")
+    suspend fun getBookRelations(bookId: String): List<BookRelationEntity>
+
+    @Query("SELECT * FROM recommendation_evidence WHERE targetType = :targetType AND targetId = :targetId ORDER BY ordinal")
+    suspend fun getRecommendationEvidence(targetType: String, targetId: String): List<RecommendationEvidenceEntity>
+
+    @Query("SELECT * FROM recommendation_feedback WHERE bookId = :bookId ORDER BY createdAt DESC")
+    suspend fun getRecommendationFeedback(bookId: String): List<RecommendationFeedbackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecommendationBatch(item: RecommendationBatchEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookRecommendations(items: List<BookRecommendationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookRelations(items: List<BookRelationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecommendationEvidence(items: List<RecommendationEvidenceEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecommendationFeedback(item: RecommendationFeedbackEntity)
+
+    @Query("UPDATE book_recommendations SET status = :status WHERE id = :id")
+    suspend fun updateRecommendationStatus(id: String, status: String)
+
+    @Query("DELETE FROM book_recommendations WHERE surface = :surface")
+    suspend fun clearRecommendations(surface: String)
+
     @Query("SELECT * FROM books ORDER BY updatedAt DESC")
     fun observeBooks(): Flow<List<BookEntity>>
 

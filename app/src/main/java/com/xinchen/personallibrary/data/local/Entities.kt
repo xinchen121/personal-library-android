@@ -235,6 +235,68 @@ data class TimelineFindingEntity(
 @Entity(tableName = "timeline_evidence", primaryKeys = ["findingId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
 data class TimelineEvidenceEntity(val findingId: String, val evidenceChunkId: Long)
 
+@Entity(tableName = "recommendation_batches", indices = [Index("surface"), Index("expiresAt")])
+data class RecommendationBatchEntity(
+    @PrimaryKey val id: String,
+    val surface: String,
+    val contextHash: String,
+    val profileVersion: String = "",
+    val timelinePeriodId: String? = null,
+    val algorithmVersion: String,
+    val modelProvider: String? = null,
+    val generatedAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long,
+)
+
+@Entity(tableName = "book_recommendations", indices = [Index("batchId"), Index("bookId"), Index("surface"), Index("status")])
+data class BookRecommendationEntity(
+    @PrimaryKey val id: String,
+    val batchId: String,
+    val bookId: String,
+    val surface: String,
+    val fitType: String,
+    val score: Float,
+    val reasonNow: String,
+    val matchedTopics: String = "",
+    val caveat: String = "",
+    val ordinal: Int,
+    val status: String = "ACTIVE",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "book_relations", primaryKeys = ["sourceBookId", "targetBookId", "relationType"], indices = [Index("sourceBookId"), Index("targetBookId"), Index("updatedAt")])
+data class BookRelationEntity(
+    val sourceBookId: String,
+    val targetBookId: String,
+    val relationType: String,
+    val summary: String,
+    val commonPoints: String = "",
+    val conflictingPoints: String = "",
+    val confidence: Float,
+    val algorithmVersion: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "recommendation_evidence", primaryKeys = ["targetType", "targetId", "evidenceType", "evidenceId"], indices = [Index("targetType", "targetId"), Index("evidenceType", "evidenceId")])
+data class RecommendationEvidenceEntity(
+    val targetType: String,
+    val targetId: String,
+    val evidenceType: String,
+    val evidenceId: String,
+    val reason: String,
+    val ordinal: Int,
+)
+
+@Entity(tableName = "recommendation_feedback", indices = [Index("recommendationId"), Index("bookId"), Index("action")])
+data class RecommendationFeedbackEntity(
+    @PrimaryKey val id: String,
+    val recommendationId: String? = null,
+    val bookId: String,
+    val action: String,
+    val detail: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 data class TimelineEvidenceView(
     val findingId: String,
     val evidenceChunkId: Long,
