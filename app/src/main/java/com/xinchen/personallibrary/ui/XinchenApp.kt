@@ -225,6 +225,7 @@ private fun PersonalizationRecommendationSection(
     onOpen: (HomeRecommendation) -> Unit,
     onOpenTimeline: () -> Unit,
 ) {
+    var expandedRecommendationId by rememberSaveable { mutableStateOf<String?>(null) }
     if (hasBooks && !ready) {
         Card(
             Modifier.fillMaxWidth().padding(top = 22.dp).clickable(onClick = onOpenTimeline),
@@ -251,8 +252,11 @@ private fun PersonalizationRecommendationSection(
         Text("换一组", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onRefresh))
     }
     recommendations.forEachIndexed { index, item ->
+        val expanded = expandedRecommendationId == item.id
         Card(
-            Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable { onOpen(item) },
+            Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable {
+                expandedRecommendationId = if (expanded) null else item.id
+            },
             shape = RoundedCornerShape(21.dp),
             colors = CardDefaults.cardColors(containerColor = if (index == 0) Ink else Color.White),
         ) {
@@ -261,12 +265,21 @@ private fun PersonalizationRecommendationSection(
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(if (item.fitType == "CONTINUE") "继续读" else if (item.fitType == "REFLECT") "重新思考" else "探索一下", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(item.book.title, color = if (index == 0) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                    Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                    Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
-                    if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("暂时不看", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "DISMISS") })
-                        Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "NOT_INTERESTED") })
+                    Text(
+                        if (expanded) "收起推荐理由 ↑" else "点击查看为什么推荐 ↓",
+                        color = if (index == 0) Color(0xFFCBD5DF) else Muted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    if (expanded) {
+                        Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+                        Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+                        if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text("查看这本书 →", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp).clickable { onOpen(item) })
+                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text("暂时不看", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "DISMISS") })
+                            Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "NOT_INTERESTED") })
+                        }
                     }
                 }
             }
@@ -707,13 +720,24 @@ private fun TimelineReason(content: String, note: String) {
     }
 }
 
+internal fun bookMentionPrefix(title: String): String = title.trim().takeIf(String::isNotBlank)?.let { "@《$it》 " }.orEmpty()
+
+internal fun bookContextDraft(title: String?, currentDraft: String): String {
+    val prefix = title?.let(::bookMentionPrefix).orEmpty()
+    val question = currentDraft.replace(Regex("^@《[^》]+》\\s*"), "")
+    return if (prefix.isBlank()) question else prefix + question
+}
+
 @Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, answerMode: String, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, contextBook: Book?, onClearContext: () -> Unit, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(contextBook?.id) { query = bookContextDraft(contextBook?.title, query) }
+    val mentionPrefix = contextBook?.title?.let(::bookMentionPrefix).orEmpty()
+    val hasQuestionText = query.removePrefix(mentionPrefix).isNotBlank()
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
         contextBook?.let { book ->
             Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFFF1E8D3), RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("当前书籍：《${book.title}》", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("取消", color = Gold, fontSize = 11.sp, modifier = Modifier.clickable { onClearContext() })
+                Text("取消", color = Gold, fontSize = 11.sp, modifier = Modifier.clickable { query = bookContextDraft(null, query); onClearContext() })
             }
         }
         if (messages.isEmpty() && pendingMessage == null) {
@@ -744,7 +768,7 @@ private fun TimelineReason(content: String, note: String) {
         if (hasTrace) Text("查看本次工具与检索过程  →", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp).clickable { onOpenTrace() })
         if (messages.isNotEmpty()) Text("结束本轮并沉淀到知识库  →", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 13.dp).clickable { onEndConversation() })
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
-        Button(onClick = { val value = query.trim(); query = ""; onSearch(value) }, enabled = query.isNotBlank() && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送") }
+        Button(onClick = { val value = query.trim(); query = mentionPrefix; onSearch(value) }, enabled = hasQuestionText && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送") }
     }
 }
 

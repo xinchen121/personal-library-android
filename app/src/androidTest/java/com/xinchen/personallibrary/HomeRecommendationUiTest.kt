@@ -31,7 +31,7 @@ class HomeRecommendationUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun homeShowsThreeExplainableRecommendationsAndNoFourthCard() {
+    fun homeRecommendationsStartCollapsedAndOpenOneExplanationOnDemand() {
         val recommendations = (1..3).map { index ->
             HomeRecommendation(
                 id = "recommendation:$index",
@@ -62,11 +62,15 @@ class HomeRecommendationUiTest {
         }
 
         composeRule.onNodeWithText("此刻推荐").assertIsDisplayed()
-        composeRule.onAllNodesWithText("为什么是现在", useUnmergedTree = true).assertCountEquals(3)
-        composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(3)
+        composeRule.onAllNodesWithText("点击查看为什么推荐 ↓", useUnmergedTree = true).assertCountEquals(3)
+        composeRule.onAllNodesWithText("为什么是现在", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("推荐书 4", useUnmergedTree = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText("暂时不看", useUnmergedTree = true).assertCountEquals(3)
-        composeRule.onAllNodesWithText("不感兴趣", useUnmergedTree = true).assertCountEquals(3)
+        composeRule.onNodeWithText("推荐书 1").performClick()
+        composeRule.onAllNodesWithText("为什么是现在", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithText("暂时不看", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithText("不感兴趣", useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
