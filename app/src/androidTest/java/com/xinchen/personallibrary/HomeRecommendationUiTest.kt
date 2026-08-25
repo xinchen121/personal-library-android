@@ -32,6 +32,7 @@ class HomeRecommendationUiTest {
 
     @Test
     fun homeRecommendationsStartCollapsedAndOpenOneExplanationOnDemand() {
+        var openedBookId = ""
         val recommendations = (1..3).map { index ->
             HomeRecommendation(
                 id = "recommendation:$index",
@@ -55,7 +56,7 @@ class HomeRecommendationUiTest {
                     timelineLoading = false,
                     onRefreshRecommendations = {},
                     onFeedback = { _, _ -> },
-                    onOpenRecommendation = {},
+                    onOpenRecommendation = { openedBookId = it.book.id },
                     onNavigate = {},
                 )
             }
@@ -71,6 +72,8 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(1)
         composeRule.onAllNodesWithText("暂时不看", useUnmergedTree = true).assertCountEquals(1)
         composeRule.onAllNodesWithText("不感兴趣", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onNodeWithText("查看这本书 →").performClick()
+        assertEquals("book:1", openedBookId)
     }
 
     @Test

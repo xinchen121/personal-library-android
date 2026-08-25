@@ -253,34 +253,50 @@ private fun PersonalizationRecommendationSection(
     }
     recommendations.forEachIndexed { index, item ->
         val expanded = expandedRecommendationId == item.id
-        Card(
-            Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable {
-                expandedRecommendationId = if (expanded) null else item.id
-            },
-            shape = RoundedCornerShape(21.dp),
-            colors = CardDefaults.cardColors(containerColor = if (index == 0) Ink else Color.White),
-        ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+        RecommendationExpandableCard(
+            item = item,
+            featured = index == 0,
+            expanded = expanded,
+            onToggle = { expandedRecommendationId = if (expanded) null else item.id },
+            onOpen = { onOpen(item) },
+            onFeedback = { action -> onFeedback(item, action) },
+        )
+    }
+}
+
+@Composable
+private fun RecommendationExpandableCard(
+    item: HomeRecommendation,
+    featured: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onFeedback: (String) -> Unit,
+) {
+    val primary = if (featured) Color.White else Ink
+    val secondary = if (featured) Color(0xFFCBD5DF) else Muted
+    Card(
+        Modifier.fillMaxWidth().padding(bottom = 11.dp),
+        shape = RoundedCornerShape(21.dp),
+        colors = CardDefaults.cardColors(containerColor = if (featured) Ink else Color.White),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.Top) {
                 BookCover(item.book, Modifier.width(62.dp).height(88.dp))
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(if (item.fitType == "CONTINUE") "继续读" else if (item.fitType == "REFLECT") "重新思考" else "探索一下", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(item.book.title, color = if (index == 0) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                    Text(
-                        if (expanded) "收起推荐理由 ↑" else "点击查看为什么推荐 ↓",
-                        color = if (index == 0) Color(0xFFCBD5DF) else Muted,
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    if (expanded) {
-                        Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
-                        Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
-                        if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                        Text("查看这本书 →", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp).clickable { onOpen(item) })
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("暂时不看", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "DISMISS") })
-                            Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "NOT_INTERESTED") })
-                        }
-                    }
+                    Text(item.book.title, color = primary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    Text(if (expanded) "收起推荐理由 ↑" else "点击查看为什么推荐 ↓", color = secondary, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            if (expanded) {
+                Text("为什么是现在", color = secondary, fontSize = 10.sp, modifier = Modifier.padding(top = 13.dp))
+                Text(item.reasonNow, color = primary, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp))
+                if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("查看这本书 →", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp).clickable(onClick = onOpen))
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("暂时不看", color = secondary, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback("DISMISS") })
+                    Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback("NOT_INTERESTED") })
                 }
             }
         }
