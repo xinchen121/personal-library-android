@@ -99,6 +99,22 @@ class AgentToolInstrumentedTest {
     }
 
     @Test
+    fun recommendationRelationAndComparisonToolsUseRealRoomData() = runBlocking {
+        val recommendation = executor.execute(com.xinchen.personallibrary.data.ToolCall("recommend_books", mapOf("query" to "结合我最近状态推荐三本书")))
+        assertTrue(recommendation.content.contains("推荐"))
+        assertFalse(recommendation.content.contains("当前版本还不能执行"))
+
+        val relations = executor.execute(com.xinchen.personallibrary.data.ToolCall("get_book_relations", mapOf("query" to "这本书有哪些关联", "currentBookId" to "book:1")))
+        assertTrue(relations.content.contains("亲密关系"))
+        assertTrue(relations.content.contains("自由论"))
+
+        val comparison = executor.execute(com.xinchen.personallibrary.data.ToolCall("compare_books", mapOf("query" to "这本书和《自由论》有什么冲突", "currentBookId" to "book:1")))
+        assertTrue(comparison.content.contains("《亲密关系》与《自由论》"))
+        assertTrue(comparison.content.contains("不同可能性"))
+        assertTrue(comparison.evidence.isNotEmpty())
+    }
+
+    @Test
     fun recommendationEngineUsesRealRoomDataAndPersistsStableBatch() = runBlocking {
         val repository = RecommendationRepository(dao)
         val first = repository.refreshHome(force = true)

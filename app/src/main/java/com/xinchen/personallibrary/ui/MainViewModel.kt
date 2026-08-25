@@ -83,6 +83,7 @@ data class MainUiState(
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
     val relatedBooks: List<RelatedBookCard> = emptyList(),
+    val aiContextBook: Book? = null,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -211,6 +212,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun selectRecommendedBook(book: Book) = selectBook(book)
+    fun setAiBookContext(book: Book) { _uiState.update { it.copy(aiContextBook = book) } }
+    fun clearAiBookContext() { _uiState.update { it.copy(aiContextBook = null) } }
     fun refreshRecommendations() { viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } } }
     fun consumeMessage() { _uiState.update { it.copy(saveMessage = null) } }
 
@@ -493,13 +496,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 repeat(3) { index ->
                     _uiState.update { it.copy(activeToolName = "正在规划第 ${index + 1} 步") }
-                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    val contextBook = _uiState.value.aiContextBook
+                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations, contextBook?.id, contextBook?.title)
                     agentTraces += AgentStepTrace(index + 1, decision.action.name, decision.reason, decision.toolId.ifBlank { null })
                     _uiState.update { it.copy(agentTrace = agentTraces.toList()) }
                     when (decision.action) {
                         AgentAction.CALL_TOOL -> {
                             val callQuery = decision.arguments["query"].orEmpty().ifBlank { query }
-                            val signature = "${decision.toolId}:$callQuery"
+                            val callArguments = decision.arguments.toMutableMap().apply {
+                                put("query", callQuery)
+                                contextBook?.let { put("currentBookId", it.id); put("currentBookTitle", it.title) }
+                            }
+                            val signature = "${decision.toolId}:$callQuery:${callArguments["currentBookId"].orEmpty()}"
                             if (!executedCalls.add(signature)) {
                                 val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
                                 finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
@@ -509,7 +517,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 ?: error("Planner 选择了不可执行的工具")
                             _uiState.update { it.copy(activeToolName = definition.name) }
                             val started = System.nanoTime()
-                            val result = localToolExecutor.execute(com.xinchen.personallibrary.data.ToolCall(definition.id, mapOf("query" to callQuery)))
+                            val result = localToolExecutor.execute(com.xinchen.personallibrary.data.ToolCall(definition.id, callArguments))
                             val duration = (System.nanoTime() - started) / 1_000_000
                             observations += AgentObservation(result.toolId, result.content, result.evidence)
                             toolTraces += ToolTrace(result.toolId, definition.name, decision.reason, result.content.lineSequence().firstOrNull().orEmpty().take(120), duration, true)

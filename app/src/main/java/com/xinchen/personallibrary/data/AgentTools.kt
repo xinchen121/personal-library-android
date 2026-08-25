@@ -105,7 +105,10 @@ object AgentPlanner {
 }
 
 class LocalToolExecutor(private val dao: LibraryDao) {
-    suspend fun execute(call: ToolCall): ToolExecutionResult = when (call.toolId) {
+    private val recommendationRepository = RecommendationRepository(dao)
+    private val relationRepository = BookRelationRepository(dao)
+
+    suspend fun execute(call: ToolCall): ToolExecutionResult = executeRecommendationTool(call) ?: when (call.toolId) {
         "list_capabilities" -> ToolExecutionResult(call.toolId, ToolRegistry.definitions.joinToString("\n") { "• ${it.name}：${it.description}" })
         "get_library_stats" -> libraryStats(call)
         "list_books" -> listBooks(call)
@@ -117,6 +120,67 @@ class LocalToolExecutor(private val dao: LibraryDao) {
         "search_conversations" -> conversations(call)
         "get_timeline" -> timeline(call)
         else -> ToolExecutionResult(call.toolId, "当前版本还不能执行这个工具。", answerReady = true)
+    }
+
+    private suspend fun executeRecommendationTool(call: ToolCall): ToolExecutionResult? = when (call.toolId) {
+        "recommend_books", "explain_recommendation" -> recommendBooks(call)
+        "get_book_relations" -> bookRelations(call)
+        "compare_books" -> compareBooks(call)
+        else -> null
+    }
+
+    private suspend fun recommendBooks(call: ToolCall): ToolExecutionResult {
+        val recommendations = recommendationRepository.refreshHome(force = true)
+        if (recommendations.isEmpty()) return ToolExecutionResult(call.toolId, "当前书架还没有足够数据形成推荐。")
+        val evidence = recommendations.flatMap { item ->
+            dao.getRecommendationEvidence("RECOMMENDATION", item.id).mapNotNull { link -> link.evidenceId.toLongOrNull()?.let { dao.getEvidenceChunk(it) } }
+        }.distinctBy(EvidenceChunkEntity::id).take(12)
+        val content = buildString {
+            append("结合你当前的阅读进度、近期关注和已有阅读痕迹，推荐：\n\n")
+            recommendations.forEachIndexed { index, item ->
+                append("${index + 1}. 《${item.book.title}》：${item.reasonNow}")
+                if (item.caveat.isNotBlank()) append("（限制：${item.caveat}）")
+                append('\n')
+            }
+        }.trim()
+        return ToolExecutionResult(call.toolId, content, evidence = evidence.map(::toolEvidence))
+    }
+
+    private suspend fun bookRelations(call: ToolCall): ToolExecutionResult {
+        val book = resolveBook(call) ?: return ToolExecutionResult(call.toolId, "请指定书名，或从书籍详情页进入 AI 后再询问“这本书”。")
+        val relations = relationRepository.refresh(book.id)
+        if (relations.isEmpty()) return ToolExecutionResult(call.toolId, "《${book.title}》目前没有可展示的关联书籍，至少需要两本书。")
+        val evidence = (dao.getEvidenceForBook(book.id, 4) + relations.flatMap { dao.getEvidenceForBook(it.book.id, 2) }).distinctBy(EvidenceChunkEntity::id).take(12)
+        val content = buildString {
+            append("《${book.title}》目前有 ${relations.size} 本关联书：\n\n")
+            relations.forEachIndexed { index, item ->
+                append("${index + 1}. 《${item.book.title}》· ${if (item.relationType == "SHARED_TOPIC") "共同主题" else "互补阅读"}\n")
+                append(item.summary).append("\n关联观点：").append(item.commonPoints)
+                append("\n不同可能性：").append(item.conflictingPoints).append("\n\n")
+            }
+        }.trim()
+        return ToolExecutionResult(call.toolId, content, evidence = evidence.map(::toolEvidence))
+    }
+
+    private suspend fun compareBooks(call: ToolCall): ToolExecutionResult {
+        val query = call.arguments["query"].orEmpty()
+        val allBooks = dao.getAllBooks()
+        val quoted = Regex("《([^》]+)》").findAll(query).map { it.groupValues[1] }.toList()
+        val selected = quoted.mapNotNull { title -> allBooks.firstOrNull { it.title.contains(title) || title.contains(it.title) } }.toMutableList()
+        allBooks.filter { query.contains(it.title, ignoreCase = true) }.sortedByDescending { it.title.length }.forEach { match -> if (selected.none { it.id == match.id }) selected += match }
+        call.arguments["currentBookId"]?.let { id -> allBooks.firstOrNull { it.id == id }?.let { if (selected.none { selectedBook -> selectedBook.id == id }) selected.add(0, it) } }
+        if (selected.size < 2) return ToolExecutionResult(call.toolId, "请指定两本书；如果说“这本书”，请先从书籍详情页进入 AI。")
+        val first = selected[0]
+        val second = selected.first { it.id != first.id }
+        val firstEvidence = dao.getEvidenceForBook(first.id, 8)
+        val secondEvidence = dao.getEvidenceForBook(second.id, 8)
+        val relation = BookRelationEngine.relate(BookRelationInput(first, firstEvidence), listOf(BookRelationInput(first, firstEvidence), BookRelationInput(second, secondEvidence)), 1).firstOrNull()
+        val content = if (relation == null) "暂时没有足够证据比较《${first.title}》和《${second.title}》。" else buildString {
+            append("《${first.title}》与《${second.title}》的本地证据比较：\n\n")
+            append(relation.summary).append("\n关联观点：").append(relation.commonPoints)
+            append("\n不同可能性：").append(relation.conflictingPoints)
+        }
+        return ToolExecutionResult(call.toolId, content, evidence = (firstEvidence.take(4) + secondEvidence.take(4)).distinctBy(EvidenceChunkEntity::id).map(::toolEvidence))
     }
 
     private suspend fun libraryStats(call: ToolCall): ToolExecutionResult {
@@ -259,6 +323,9 @@ class LocalToolExecutor(private val dao: LibraryDao) {
         books.firstOrNull { quoted != null && (it.title.contains(quoted) || quoted.contains(it.title)) }
             ?: books.filter { query.contains(it.title) }.maxByOrNull { it.title.length }
     }
+
+    private suspend fun resolveBook(call: ToolCall) = call.arguments["currentBookId"]?.let { currentId -> dao.getAllBooks().firstOrNull { it.id == currentId } }
+        ?: findBook(call.arguments["query"].orEmpty())
 
     private fun toolEvidence(item: EvidenceChunkEntity) = ToolEvidence(item.id.toString(), item.bookTitle, item.chapterTitle, item.content)
     private fun countOccurrences(content: String, keyword: String): Int {

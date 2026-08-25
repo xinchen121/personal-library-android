@@ -138,10 +138,10 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
             composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, viewModel::refreshRecommendations, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
-            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }) { navController.navigate("record") } }
+            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
@@ -339,7 +339,7 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
 }
 
 @Composable
-internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, relatedBooks: List<RelatedBookCard>, loading: Boolean, onOpenRelated: (RelatedBookCard) -> Unit, onWriteThought: () -> Unit) {
+internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, relatedBooks: List<RelatedBookCard>, loading: Boolean, onOpenRelated: (RelatedBookCard) -> Unit, onAskAi: (Book) -> Unit, onWriteThought: () -> Unit) {
     var tab by remember(book?.id) { mutableStateOf("划线") }
     Page(book?.title ?: "书籍详情", book?.author?.ifBlank { "微信读书" } ?: "微信读书", "已阅读 ${((book?.progress ?: 0f) * 100).toInt()}% · ${book?.highlightCount ?: 0} 条划线 · ${book?.reflectionCount ?: 0} 个想法") {
         ReaderTabs(tab, highlights.size, reflections.size, relatedBooks.size) { tab = it }
@@ -351,6 +351,9 @@ internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections:
                 "我的想法" -> ReaderReflections(reflections)
                 else -> ReaderRelations(relatedBooks, onOpenRelated)
             }
+        }
+        book?.let { current ->
+            Button(onClick = { onAskAi(current) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Gold)) { Text("✦ 围绕这本书问 AI", color = Ink) }
         }
         Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 记录新的联想") }
     }
@@ -587,9 +590,15 @@ private fun LayerCard(label: String, description: String, content: String, meta:
     }
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, answerMode: String, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, answerMode: String, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, contextBook: Book?, onClearContext: () -> Unit, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
     var query by remember { mutableStateOf("") }
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
+        contextBook?.let { book ->
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFFF1E8D3), RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("当前书籍：《${book.title}》", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("取消", color = Gold, fontSize = 11.sp, modifier = Modifier.clickable { onClearContext() })
+            }
+        }
         if (messages.isEmpty() && pendingMessage == null) {
             Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(17.dp)) {

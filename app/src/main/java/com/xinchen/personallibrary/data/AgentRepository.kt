@@ -26,6 +26,8 @@ class AgentRepository(private val gateway: AiGateway) {
         modelProvider: String,
         query: String,
         observations: List<AgentObservation>,
+        currentBookId: String? = null,
+        currentBookTitle: String? = null,
     ): AgentDecision {
         val payload = JSONObject()
             .put("modelProvider", modelProvider)
@@ -35,6 +37,10 @@ class AgentRepository(private val gateway: AiGateway) {
                     .put("description", definition.description).put("risk", definition.risk.name)
             }))
             .put("observations", observationsJson(observations))
+            .put("pageContext", JSONObject().apply {
+                currentBookId?.let { put("currentBookId", it) }
+                currentBookTitle?.let { put("currentBookTitle", it) }
+            })
         val response = postJson(workerUrl.trimEnd('/') + "/v1/agent/step", authorization, payload)
         val action = runCatching { AgentAction.valueOf(response.optString("action")) }.getOrDefault(AgentAction.USE_PERSONAL_RAG)
         val toolId = response.optString("toolId")

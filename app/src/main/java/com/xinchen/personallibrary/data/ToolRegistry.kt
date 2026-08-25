@@ -14,6 +14,10 @@ object ToolRegistry {
         ToolDefinition("get_long_term_profile", "读取长期画像", "读取综合画像及其形成依据"),
         ToolDefinition("search_conversations", "检索历史对话", "读取已经沉淀的对话摘要"),
         ToolDefinition("get_timeline", "读取思想时间轴", "读取已经生成的思想阶段与变化"),
+        ToolDefinition("recommend_books", "个性化推荐书籍", "结合长期画像、近期关注、阅读进度和本地证据推荐最多三本书，并解释为什么是现在"),
+        ToolDefinition("get_book_relations", "读取关联书籍", "读取当前或指定书籍的关联书籍、关联观点与证据限制"),
+        ToolDefinition("compare_books", "比较两本书", "比较两本指定书籍，或把当前详情页书籍与另一书籍进行共同点、互补点和冲突证据分析"),
+        ToolDefinition("explain_recommendation", "解释推荐依据", "说明当前个性化推荐使用的阅读进度、主题和本地证据"),
         ToolDefinition("sync_weread", "同步微信读书", "同步书架、划线和想法", ToolRisk.WRITE),
         ToolDefinition("update_long_term_profile", "更新长期画像", "从新的个人证据更新长期画像", ToolRisk.WRITE),
         ToolDefinition("generate_timeline", "生成思想时间轴", "重新分析并生成思想阶段", ToolRisk.WRITE),
@@ -27,6 +31,7 @@ object ToolRegistry {
         "get_library_stats", "list_books", "get_book_stats", "get_book_notes",
         "keyword_search", "count_keyword_occurrences", "get_long_term_profile",
         "search_conversations", "get_timeline", "list_capabilities",
+        "recommend_books", "get_book_relations", "compare_books", "explain_recommendation",
     )
     val dynamicDefinitions: List<ToolDefinition>
         get() = definitions.filter { it.risk == ToolRisk.READ_ONLY && it.id in dynamicExecutableIds }

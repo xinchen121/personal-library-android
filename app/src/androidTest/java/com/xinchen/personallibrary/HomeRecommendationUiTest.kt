@@ -66,7 +66,7 @@ class HomeRecommendationUiTest {
         )
         composeRule.setContent {
             XinchenTheme {
-                ReaderScreen(source, emptyList(), emptyList(), listOf(related), false, {}, {})
+                ReaderScreen(source, emptyList(), emptyList(), listOf(related), false, {}, {}, {})
             }
         }
 
