@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 10, exportSchema = true)
+@Database(entities = [BookEntity::class, RecommendationCandidateEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 11, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -117,6 +117,18 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_recommendationId` ON `recommendation_feedback` (`recommendationId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_bookId` ON `recommendation_feedback` (`bookId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_feedback_action` ON `recommendation_feedback` (`action`)")
+            }
+        }
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `intro` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `category` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `deepLink` TEXT")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `readingState` TEXT NOT NULL DEFAULT 'UNKNOWN'")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `readUpdateTime` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `books` SET `readingState` = CASE WHEN `readingProgress` >= 0.95 THEN 'FINISHED' WHEN `readingProgress` > 0 OR `highlightCount` > 0 OR `reflectionCount` > 0 THEN 'STARTED' ELSE 'UNREAD' END")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recommendation_candidates` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `coverUrl` TEXT, `intro` TEXT NOT NULL, `category` TEXT NOT NULL, `deepLink` TEXT, `discoveryReason` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recommendation_candidates_updatedAt` ON `recommendation_candidates` (`updatedAt`)")
             }
         }
     }

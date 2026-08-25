@@ -82,6 +82,15 @@ interface LibraryDao {
     @Query("SELECT * FROM books ORDER BY updatedAt DESC")
     fun observeBooks(): Flow<List<BookEntity>>
 
+    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
+    suspend fun getBook(id: String): BookEntity?
+
+    @Query("SELECT * FROM recommendation_candidates ORDER BY updatedAt DESC")
+    fun observeRecommendationCandidates(): Flow<List<RecommendationCandidateEntity>>
+
+    @Query("SELECT * FROM recommendation_candidates ORDER BY updatedAt DESC")
+    suspend fun getRecommendationCandidates(): List<RecommendationCandidateEntity>
+
     @Query("SELECT * FROM thoughts ORDER BY createdAt DESC")
     fun observeThoughts(): Flow<List<ThoughtEntity>>
 
@@ -415,6 +424,18 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBooks(items: List<BookEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecommendationCandidates(items: List<RecommendationCandidateEntity>)
+
+    @Query("DELETE FROM recommendation_candidates")
+    suspend fun clearRecommendationCandidates()
+
+    @Transaction
+    suspend fun replaceRecommendationCandidates(items: List<RecommendationCandidateEntity>) {
+        clearRecommendationCandidates()
+        if (items.isNotEmpty()) upsertRecommendationCandidates(items)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHighlights(items: List<HighlightEntity>)

@@ -102,6 +102,33 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
     }
 
     suspend fun syncWeRead(apiKey: String): SyncResult {
+        val now = System.currentTimeMillis()
+        val shelf = syncShelfAndCandidates(apiKey, now)
+        val notebookItems = fetchNotebookItems(apiKey)
+        val counts = notebookItems.mapNotNull { syncNotebookItem(apiKey, it, now) }
+        dao.putSyncState(SyncStateEntity("weread_last_success", now.toString()))
+        rebuildAnalysisIndex()
+        return SyncResult(shelf.visibleItemCount, counts.sumOf { it.first }, counts.sumOf { it.second })
+    }
+
+    private suspend fun syncShelfAndCandidates(apiKey: String, now: Long): WeReadShelfCatalog {
+        val shelf = WeReadCatalogParser.parseShelf(call(apiKey, "/shelf/sync", emptyMap()), now)
+        if (shelf.books.isNotEmpty()) dao.upsertBooks(shelf.books)
+        val discovery = call(apiKey, "/book/recommend", mapOf("count" to 30, "maxIdx" to 0))
+        dao.replaceRecommendationCandidates(
+            WeReadCatalogParser.parseRecommendationCandidates(
+                discovery,
+                shelf.books.mapTo(hashSetOf()) { it.id },
+                now,
+            ),
+        )
+        dao.putSyncState(SyncStateEntity("weread_shelf_electronic_count", shelf.electronicBookCount.toString()))
+        dao.putSyncState(SyncStateEntity("weread_shelf_album_count", shelf.albumCount.toString()))
+        dao.putSyncState(SyncStateEntity("weread_shelf_has_articles", shelf.hasArticleCollection.toString()))
+        return shelf
+    }
+
+    private suspend fun fetchNotebookItems(apiKey: String): List<JSONObject> {
         val notebookItems = mutableListOf<JSONObject>()
         var lastSort: Long? = null
         do {
@@ -112,30 +139,33 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
             val hasMore = page.optInt("hasMore") == 1
             lastSort = if (hasMore && books.length() > 0) books.getJSONObject(books.length() - 1).optLong("sort") else null
         } while (hasMore && lastSort != null)
+        return notebookItems
+    }
 
-        var highlightTotal = 0
-        var reflectionTotal = 0
-        notebookItems.forEach { item ->
-            val bookInfo = item.optJSONObject("book") ?: JSONObject()
-            val bookId = item.optString("bookId").ifBlank { bookInfo.optString("bookId") }
-            if (bookId.isBlank()) return@forEach
-            val highlightResponse = call(apiKey, "/book/bookmarklist", mapOf("bookId" to bookId))
-            val highlights = parseHighlights(bookId, highlightResponse)
-            val reflections = fetchReflections(apiKey, bookId)
-            val rawProgress = item.optDouble("readingProgress", 0.0).toFloat()
-            val book = BookEntity(
-                id = "weread:$bookId", source = "weread", title = bookInfo.optString("title", "未命名书籍"),
-                author = bookInfo.optString("author"), coverUrl = bookInfo.optString("cover").ifBlank { null },
-                readingProgress = if (rawProgress > 1f) rawProgress / 100f else rawProgress,
-                highlightCount = item.optInt("noteCount"), reflectionCount = item.optInt("reviewCount"),
-                bookmarkCount = item.optInt("bookmarkCount"), updatedAt = System.currentTimeMillis(),
-            )
-            dao.saveWeReadBook(book, highlights, reflections)
-            highlightTotal += highlights.size; reflectionTotal += reflections.size
+    private suspend fun syncNotebookItem(apiKey: String, item: JSONObject, now: Long): Pair<Int, Int>? {
+        val bookInfo = item.optJSONObject("book") ?: JSONObject()
+        val bookId = item.optString("bookId").ifBlank { bookInfo.optString("bookId") }
+        if (bookId.isBlank()) return null
+        val highlights = parseHighlights(bookId, call(apiKey, "/book/bookmarklist", mapOf("bookId" to bookId)))
+        val reflections = fetchReflections(apiKey, bookId)
+        val rawProgress = item.optDouble("readingProgress", 0.0).toFloat()
+        val progress = if (rawProgress > 1f) rawProgress / 100f else rawProgress
+        val existing = dao.getBook("weread:$bookId")
+        val readingState = when {
+            existing?.readingState == "FINISHED" || progress >= .95f -> "FINISHED"
+            progress > 0f || highlights.isNotEmpty() || reflections.isNotEmpty() -> "STARTED"
+            else -> existing?.readingState ?: "UNREAD"
         }
-        dao.putSyncState(SyncStateEntity("weread_last_success", System.currentTimeMillis().toString()))
-        rebuildAnalysisIndex()
-        return SyncResult(notebookItems.size, highlightTotal, reflectionTotal)
+        val book = BookEntity(
+            id = "weread:$bookId", source = "weread", title = bookInfo.optString("title", "未命名书籍"),
+            author = bookInfo.optString("author").ifBlank { existing?.author.orEmpty() },
+            coverUrl = bookInfo.optString("cover").ifBlank { existing?.coverUrl }, readingProgress = progress,
+            highlightCount = item.optInt("noteCount"), reflectionCount = item.optInt("reviewCount"), bookmarkCount = item.optInt("bookmarkCount"),
+            intro = existing?.intro.orEmpty(), category = existing?.category.orEmpty(), deepLink = existing?.deepLink,
+            readingState = readingState, readUpdateTime = existing?.readUpdateTime ?: 0, updatedAt = existing?.updatedAt ?: now,
+        )
+        dao.saveWeReadBook(book, highlights, reflections)
+        return highlights.size to reflections.size
     }
 
     private suspend fun fetchReflections(apiKey: String, bookId: String): List<ReflectionEntity> {

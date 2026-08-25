@@ -30,4 +30,23 @@ class RecommendationScorerTest {
         val rejected = input("1", "亲密关系", .4f, "关系与边界", "NOT_INTERESTED")
         assertTrue(RecommendationScorer.rank(listOf(rejected), listOf("关系"), now).isEmpty())
     }
+
+    @Test fun unreadBookRanksBeforeMoreRelevantStartedBook() {
+        val unread = RecommendationInput(
+            BookEntity("unread", "weread", "新书", readingState = "UNREAD", updatedAt = now),
+            emptyList(),
+        )
+        val started = input("started", "亲密关系", .4f, "关系 边界 责任")
+        val ranked = RecommendationScorer.rank(listOf(started, unread), listOf("关系", "边界", "责任"), now)
+        assertEquals(listOf("unread", "started"), ranked.map { it.input.book.id })
+        assertEquals("EXPLORE", ranked.first().fitType)
+    }
+
+    @Test fun finishedBookNeverEntersRecommendations() {
+        val finished = RecommendationInput(
+            BookEntity("finished", "weread", "读完的书", readingProgress = 1f, readingState = "FINISHED", updatedAt = now),
+            emptyList(),
+        )
+        assertTrue(RecommendationScorer.rank(listOf(finished), emptyList(), now).isEmpty())
+    }
 }

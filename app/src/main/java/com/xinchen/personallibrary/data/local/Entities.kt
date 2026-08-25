@@ -18,6 +18,24 @@ data class BookEntity(
     val highlightCount: Int = 0,
     val reflectionCount: Int = 0,
     val bookmarkCount: Int = 0,
+    @ColumnInfo(defaultValue = "''") val intro: String = "",
+    @ColumnInfo(defaultValue = "''") val category: String = "",
+    val deepLink: String? = null,
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val readingState: String = "UNKNOWN",
+    @ColumnInfo(defaultValue = "0") val readUpdateTime: Long = 0,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "recommendation_candidates", indices = [Index("updatedAt")])
+data class RecommendationCandidateEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val author: String = "",
+    val coverUrl: String? = null,
+    val intro: String = "",
+    val category: String = "",
+    val deepLink: String? = null,
+    val discoveryReason: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
 )
 

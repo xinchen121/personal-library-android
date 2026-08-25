@@ -13,6 +13,15 @@ val privateLocalProperties = Properties().apply {
 val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull
     ?: privateLocalProperties.getProperty("FRIEND_APP_AUTH_TOKEN").orEmpty()
 
+configurations.configureEach {
+    if (name.contains("AndroidTest", ignoreCase = true)) {
+        resolutionStrategy.force(
+            "org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1",
+            "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+        )
+    }
+}
+
 android {
     namespace = "com.xinchen.personallibrary"
     compileSdk {
@@ -47,6 +56,7 @@ android {
         buildConfig = true
     }
     androidResources { noCompress += listOf("tflite", "model") }
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }
 
 ksp {
@@ -77,6 +87,7 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
