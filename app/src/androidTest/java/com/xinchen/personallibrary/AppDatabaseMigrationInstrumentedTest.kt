@@ -66,4 +66,28 @@ class AppDatabaseMigrationInstrumentedTest {
             }
         }
     }
+
+    @Test
+    fun migration12To13PreservesTimelineAndAddsMonthlyMetadata() {
+        val timelineDatabase = "migration-12-13-test"
+        helper.createDatabase(timelineDatabase, 12).apply {
+            execSQL(
+                "INSERT INTO timeline_periods (id, startAt, endAt, title, dominantState, summary, confidence, topics, generatedAt, userNarrative, changeFromPrevious) VALUES ('period:legacy', 1, 2, '整理边界', '更重视边界', '开始重新理解关系中的责任。', 0.8, '关系', 3, '这是旧版叙事。', '这是起点。')",
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(timelineDatabase, 13, true, AppDatabase.MIGRATION_12_13).use { db ->
+            db.query("SELECT title, userNarrative, yearMonth, coreTopic, secondaryTopics, evidenceQuality, evidenceCount FROM timeline_periods WHERE id = 'period:legacy'").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("整理边界", cursor.getString(0))
+                assertEquals("这是旧版叙事。", cursor.getString(1))
+                assertEquals("", cursor.getString(2))
+                assertEquals("", cursor.getString(3))
+                assertEquals("", cursor.getString(4))
+                assertEquals("LEGACY", cursor.getString(5))
+                assertEquals(0, cursor.getInt(6))
+            }
+        }
+    }
 }

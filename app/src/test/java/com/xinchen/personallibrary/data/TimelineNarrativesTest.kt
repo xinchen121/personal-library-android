@@ -17,7 +17,7 @@ class TimelineNarrativesTest {
     }
 
     @Test
-    fun topicStoryDescribesChangeAcrossDateRange() {
+    fun topicStoryDescribesChangeAcrossMonths() {
         val first = period(id = "1", start = "2026-01-01", end = "2026-02-01", title = "向外寻找", state = "寻找他人的答案")
         val last = period(id = "2", start = "2026-03-01", end = "2026-04-01", title = "建立边界", state = "形成自己的判断", change = "你不再只寻找标准答案，开始明确自己的边界。")
 

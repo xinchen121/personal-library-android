@@ -132,7 +132,7 @@ object AgentPlanner {
         if (listOf("上次聊", "之前聊", "历史对话", "问过什么", "对话记录", "对话摘要").any(query::contains)) {
             return plan("search_conversations", query, "明确查找历史对话")
         }
-        if (listOf("思想时间轴", "我的时间轴", "有哪些阶段", "最近的阶段").any(query::contains)) {
+        if (listOf("思想时间轴", "我的时间轴", "月度小传", "月度长卷", "有哪些阶段", "最近的阶段").any(query::contains)) {
             return plan("get_timeline", query, "明确读取已有时间轴")
         }
         if (listOf("找出", "查找", "搜索", "找到", "提到").any(query::contains)) {
@@ -435,11 +435,11 @@ class LocalToolExecutor(
 
     private suspend fun timeline(call: ToolCall): ToolExecutionResult {
         val periods = dao.getRecentTimelinePeriods(8).reversed()
-        if (periods.isEmpty()) return ToolExecutionResult(call.toolId, "思想时间轴目前还没有可读取的阶段。")
+        if (periods.isEmpty()) return ToolExecutionResult(call.toolId, "思想时间轴目前还没有可读取的月度小传。")
         return ToolExecutionResult(call.toolId, buildString {
-            append("当前思想时间轴包含 ${periods.size} 个近期阶段：\n\n")
+            append("当前思想时间轴包含 ${periods.size} 篇近期月度小传：\n\n")
             periods.forEachIndexed { index, item ->
-                append("${index + 1}. ${date(item.startAt)}—${date(item.endAt)} · ${item.title}\n${item.summary}\n")
+                append("${index + 1}. ${item.yearMonth.ifBlank { date(item.startAt).take(7) }} · ${item.title}\n${item.userNarrative.ifBlank { item.summary }}\n")
             }
         }.trim())
     }

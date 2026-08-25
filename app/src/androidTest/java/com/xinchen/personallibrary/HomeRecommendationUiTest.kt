@@ -240,8 +240,13 @@ class HomeRecommendationUiTest {
         composeRule.setContent { XinchenTheme { TimelineOverview(listOf(period), false, {}) } }
 
         composeRule.onNodeWithText("你开始把注意力从寻找标准答案，转向建立自己的关系边界。").assertIsDisplayed()
+        composeRule.onNodeWithText("总览大厅").assertIsDisplayed()
+        composeRule.onNodeWithText("2026 年 1 月").assertIsDisplayed()
+        composeRule.onNodeWithText("主线 · 关系").assertIsDisplayed()
+        composeRule.onNodeWithText("次要 · 价值观 · 自我成长").assertIsDisplayed()
+        composeRule.onNodeWithText("1 条有效记录 · 谨慎版小传").assertIsDisplayed()
         composeRule.onAllNodesWithText("事实层", useUnmergedTree = true).assertCountEquals(0)
-        composeRule.onNodeWithText("为什么会这样？  ↓").performClick()
+        composeRule.onNodeWithText("查看本月依据  ↓").performClick()
         composeRule.onNodeWithText("为什么这样判断").fetchSemanticsNode()
         composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
         composeRule.onNodeWithText("这是结合现有记录得到的一种谨慎解释，不是对你的定论。").fetchSemanticsNode()
@@ -255,7 +260,7 @@ class HomeRecommendationUiTest {
 
         composeRule.onNodeWithText("从“寻找答案”走到“建立边界”").assertIsDisplayed()
         composeRule.onNodeWithText("你不再只寻找标准答案，开始明确自己的边界。").assertIsDisplayed()
-        composeRule.onAllNodesWithText("查看这段变化的原因  ↓")[0].performClick()
+        composeRule.onAllNodesWithText("查看本月变化的原因  ↓")[0].performClick()
         composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
         composeRule.onAllNodesWithText("AI 推理层", useUnmergedTree = true).assertCountEquals(0)
     }
@@ -300,5 +305,10 @@ class HomeRecommendationUiTest {
         ),
         narrative,
         change,
+        "2026-01",
+        "关系",
+        setOf("价值观", "自我成长"),
+        "LOW",
+        1,
     )
 }

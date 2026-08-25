@@ -50,7 +50,7 @@ class RecommendationExplanationRepository(
         val payload = JSONObject()
             .put("modelProvider", modelProvider)
             .put("profile", narrative.take(2_000))
-            .put("context", "当前时间阶段：${timeline.title}；主要状态：${timeline.dominantState}；阶段概括：${timeline.summary}；关注主题：${timeline.topics.replace('|', '、')}")
+            .put("context", "当前月度小传：${timeline.title}；核心主题：${timeline.coreTopic.ifBlank { timeline.dominantState }}；月度概括：${timeline.summary}；关注主题：${timeline.topics.replace('|', '、')}")
             .put("candidateBooks", JSONArray(fallbackCards.map { card ->
                 val candidate = candidates[card.book.id]
                 JSONObject()
@@ -104,7 +104,7 @@ class RecommendationExplanationRepository(
             if (category.isNotBlank()) "它从“$category”这一方向提供新的材料" else "它可以提供一条尚未展开的阅读线索"
         })
         return RecommendationExplanationText.normalize(
-            "你最近的阶段呈现出这样的重点：$state。你尚未读过《${card.book.title}》，$bookValue，这与“$focus”形成了具体连接，但不会把书中的观点预先当成你的结论。可以先从目录中最贴近“${card.matchedTopics.firstOrNull() ?: "当前问题"}”的章节开始，再判断它是否真的适合你。",
+            "你最近的月度小传呈现出这样的重点：$state。你尚未读过《${card.book.title}》，$bookValue，这与“$focus”形成了具体连接，但不会把书中的观点预先当成你的结论。可以先从目录中最贴近“${card.matchedTopics.firstOrNull() ?: "当前问题"}”的章节开始，再判断它是否真的适合你。",
         )
     }
 

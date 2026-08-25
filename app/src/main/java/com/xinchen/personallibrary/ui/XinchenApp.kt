@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -235,7 +237,7 @@ private fun PersonalizationRecommendationSection(
             Column(Modifier.padding(17.dp)) {
                 Text(if (loading) "正在建立思想时间轴" else "先建立思想时间轴", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (loading) "分析完成后，才会根据你的阶段变化推荐未读书。" else "形成综合画像和阶段变化后，这里才会出现真正与你有关的推荐。",
+                    if (loading) "分析完成后，才会根据你的月度变化推荐未读书。" else "形成综合画像和月度变化后，这里才会出现真正与你有关的推荐。",
                     color = Color.White,
                     fontSize = 14.sp,
                     lineHeight = 22.sp,
@@ -567,9 +569,9 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, loading: Boolean, onRe
     val topics = listOf("自我成长", "情绪", "关系", "工作", "阅读", "价值观")
 
     Page(
-        if (mode == "总览") "看见自己如何变化" else "理解某一部分的自己",
+        if (mode == "总览") "翻阅你的月度长卷" else "理解某一部分的自己",
         "思想时间轴",
-        if (mode == "总览") "用简洁的阶段画像，看见不同时期最主要的精神面貌。" else "选择一个或多个主题，看见它在不同时期如何变化，以及为什么会有这样的判断。",
+        if (mode == "总览") "每个月一篇有标题的小传，主线与次要主题自然交融。" else "选择一个或多个主题，看见它逐月如何变化，以及判断来自哪些记录。",
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp).background(Color(0xFFEFE9DC), RoundedCornerShape(16.dp)).padding(4.dp)) {
             listOf("总览", "专题分析").forEach { item ->
@@ -612,10 +614,10 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, loading: Boolean, onRe
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Ink),
-            ) { Text("分析这些主题的变化", modifier = Modifier.padding(vertical = 4.dp)) }
+            ) { Text("分析这些主题的逐月变化", modifier = Modifier.padding(vertical = 4.dp)) }
 
             if (showAnalysis) TopicTimelineAnalysis(selectedTopics, periods)
-            else Text("分析会先讲清这段时间发生了什么变化；点开阶段后，可以继续查看判断来自哪些记录。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
+            else Text("分析会先讲清主题逐月发生了什么变化；点开月份后，可以继续查看判断来自哪些记录。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
         }
     }
 }
@@ -625,23 +627,23 @@ internal fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, o
     var expandedPeriodId by rememberSaveable { mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(18.dp)) {
-            Text("你的精神成长概览", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("不是给你贴标签，而是从持续记录中寻找阶段性的变化。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
-            Text("点开任一阶段，可以看到为什么会形成这段判断。", color = Color(0xFFCBD5DF), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("总览大厅", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("你的每个月，都是长卷中的一章。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("小传只使用当月记录；点开后可以核对判断依据。", color = Color(0xFFCBD5DF), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
-    SectionTitle("成长阶段")
+    SectionTitle("月度小传")
     if (loading && periods.isEmpty()) {
         Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) }
-        Text("正在根据本地证据生成思想阶段…", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("正在根据本地证据生成月度小传…", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     } else if (periods.isEmpty()) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(18.dp)) {
-                Text("还没有形成时间阶段", color = Ink, fontWeight = FontWeight.Bold)
-                Text("继续记录想法或同步微信读书。积累跨时间的数据后，AI 会在这里概括主要精神面貌。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 7.dp))
+                Text("还没有月度小传", color = Ink, fontWeight = FontWeight.Bold)
+                Text("写下想法、读后感受或同步阅读记录后，AI 会按月份为你整理一篇谨慎的小传。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 7.dp))
             }
         }
-        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("生成我的思想时间轴") }
+        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("生成我的月度长卷") }
     } else {
         periods.forEachIndexed { index, period ->
             OverviewPeriodCard(
@@ -652,31 +654,35 @@ internal fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, o
                 onToggle = { expandedPeriodId = if (expandedPeriodId == period.id) null else period.id },
             )
         }
-        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("重新分析时间轴") }
+        Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("重新生成月度长卷") }
     }
 }
 
 @Composable
 private fun OverviewPeriodCard(period: TimelinePeriod, previous: TimelinePeriod?, current: Boolean, expanded: Boolean, onToggle: () -> Unit) {
-    val date = if (period.startDate == period.endDate) period.startDate else "${period.startDate} — ${period.endDate}"
+    val date = formatYearMonth(period.yearMonth.ifBlank { period.startDate.take(7) })
     val reasons = TimelineNarratives.reasons(period)
-    Row(Modifier.fillMaxWidth().padding(bottom = 13.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 13.dp).height(IntrinsicSize.Min)) {
+        Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFBBC2C8), CircleShape))
-            Box(Modifier.width(2.dp).height(112.dp).background(Color(0xFFE2DED5)))
+            Box(Modifier.width(2.dp).weight(1f).background(Color(0xFFE2DED5)))
         }
         Card(Modifier.weight(1f).padding(start = 12.dp).clickable(onClick = onToggle), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
-                Text(if (date.isBlank()) "阶段记录" else date, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (date.isBlank()) "月度记录" else date, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(period.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                val coreTopic = period.coreTopic.ifBlank { period.topics.firstOrNull().orEmpty() }
+                if (coreTopic.isNotBlank()) Text("主线 · $coreTopic", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                if (period.secondaryTopics.isNotEmpty()) Text("次要 · ${period.secondaryTopics.joinToString(" · ")}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
                 Text(TimelineNarratives.periodNarrative(period), color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 7.dp))
-                if (current) Text("当前阶段", color = Color(0xFF2E7D58), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 9.dp))
-                Text(if (expanded) "收起判断原因  ↑" else "为什么会这样？  ↓", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 11.dp))
+                Text(monthEvidenceLabel(period), color = if (period.evidenceQuality == "LOW") Gold else Color(0xFF2E7D58), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 9.dp))
+                if (current) Text("本月 · 持续更新", color = Color(0xFF2E7D58), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                Text(if (expanded) "收起本月依据  ↑" else "查看本月依据  ↓", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 11.dp))
                 if (expanded) {
-                    Text("与上一阶段相比", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+                    Text("与上一个有记录的月份相比", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
                     Text(TimelineNarratives.transition(period, previous), color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
                     Text("为什么这样判断", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 15.dp))
-                    if (reasons.isEmpty()) Text("当前阶段只有概括性说明；同步更多记录后，原因会更完整。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
+                    if (reasons.isEmpty()) Text("当前月份只有概括性说明；同步更多记录后，原因会更完整。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
                     reasons.take(5).forEach { finding ->
                         TimelineReason(finding.content, TimelineNarratives.reasonNote(finding))
                     }
@@ -686,9 +692,21 @@ private fun OverviewPeriodCard(period: TimelinePeriod, previous: TimelinePeriod?
     }
 }
 
+internal fun formatYearMonth(value: String): String = runCatching {
+    val month = YearMonth.parse(value)
+    "${month.year} 年 ${month.monthValue} 月"
+}.getOrDefault(value)
+
+internal fun monthEvidenceLabel(period: TimelinePeriod): String = when (period.evidenceQuality) {
+    "HIGH" -> "${period.evidenceCount} 条有效记录 · 证据较丰富"
+    "MEDIUM" -> "${period.evidenceCount} 条有效记录 · 证据正在丰富"
+    "LOW" -> "${period.evidenceCount} 条有效记录 · 谨慎版小传"
+    else -> if (period.evidenceCount > 0) "${period.evidenceCount} 条有效记录" else "旧版时间记录"
+}
+
 @Composable
 internal fun TopicTimelineAnalysis(selectedTopics: Set<String>, periods: List<TimelinePeriod>) {
-    SectionTitle(selectedTopics.joinToString(" × ") + " · 阶段分析")
+    SectionTitle(selectedTopics.joinToString(" × ") + " · 逐月分析")
     val matched = periods.filter { period -> period.topics.any { it in selectedTopics } || period.findings.any { it.topic in selectedTopics } }
     var expandedPeriodId by rememberSaveable(selectedTopics.joinToString("|")) { mutableStateOf<String?>(null) }
     if (matched.isEmpty()) {
@@ -717,7 +735,7 @@ internal fun TopicTimelineAnalysis(selectedTopics: Set<String>, periods: List<Ti
                 Text("${period.startDate} — ${period.endDate}", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(period.title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
                 Text(TimelineNarratives.periodNarrative(period), color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
-                Text(if (expanded) "收起原因  ↑" else "查看这段变化的原因  ↓", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                Text(if (expanded) "收起原因  ↑" else "查看本月变化的原因  ↓", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                 if (expanded) {
                     val reasons = TimelineNarratives.reasons(period, selectedTopics)
                     if (reasons.isEmpty()) Text("现有记录还不足以给出更具体的原因。", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))

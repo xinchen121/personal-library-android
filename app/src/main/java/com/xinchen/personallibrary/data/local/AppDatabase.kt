@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, RecommendationCandidateEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 12, exportSchema = true)
+@Database(entities = [BookEntity::class, RecommendationCandidateEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 13, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -135,6 +135,15 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `userNarrative` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `changeFromPrevious` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `yearMonth` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `coreTopic` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `secondaryTopics` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `evidenceQuality` TEXT NOT NULL DEFAULT 'LEGACY'")
+                db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `evidenceCount` INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
