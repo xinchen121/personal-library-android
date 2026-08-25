@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.xinchen.personallibrary.data.AgentPlanner
 import com.xinchen.personallibrary.data.LocalAnalysisIndexer
 import com.xinchen.personallibrary.data.LocalToolExecutor
+import com.xinchen.personallibrary.data.RecommendationRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.HighlightEntity
@@ -95,5 +96,18 @@ class AgentToolInstrumentedTest {
         assertNotNull(AgentPlanner.plan("我上次聊过什么"))
         assertTrue("解释型问题应进入 RAG/模型路径", AgentPlanner.plan("为什么我最近总在关注关系问题") == null)
         assertTrue("一般知识问题不应误触发个人工具", AgentPlanner.plan("牛顿第二定律是什么") == null)
+    }
+
+    @Test
+    fun recommendationEngineUsesRealRoomDataAndPersistsStableBatch() = runBlocking {
+        val repository = RecommendationRepository(dao)
+        val first = repository.refreshHome(force = true)
+        assertTrue(first.isNotEmpty())
+        assertEquals("book:1", first.first().book.id)
+        assertTrue(first.first().reasonNow.isNotBlank())
+
+        val stable = repository.refreshHome(force = false)
+        assertEquals(first.map { it.id }, stable.map { it.id })
+        assertNotNull(dao.getActiveRecommendationBatch("HOME"))
     }
 }

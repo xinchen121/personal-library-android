@@ -30,6 +30,12 @@ interface LibraryDao {
     @Query("SELECT * FROM recommendation_feedback WHERE bookId = :bookId ORDER BY createdAt DESC")
     suspend fun getRecommendationFeedback(bookId: String): List<RecommendationFeedbackEntity>
 
+    @Query("SELECT * FROM recommendation_feedback ORDER BY createdAt DESC")
+    suspend fun getAllRecommendationFeedback(): List<RecommendationFeedbackEntity>
+
+    @Query("SELECT * FROM evidence_chunks WHERE bookId = :bookId ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getEvidenceForBook(bookId: String, limit: Int = 40): List<EvidenceChunkEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecommendationBatch(item: RecommendationBatchEntity)
 
@@ -50,6 +56,14 @@ interface LibraryDao {
 
     @Query("DELETE FROM book_recommendations WHERE surface = :surface")
     suspend fun clearRecommendations(surface: String)
+
+    @Transaction
+    suspend fun replaceRecommendations(batch: RecommendationBatchEntity, recommendations: List<BookRecommendationEntity>, evidence: List<RecommendationEvidenceEntity>) {
+        clearRecommendations(batch.surface)
+        upsertRecommendationBatch(batch)
+        if (recommendations.isNotEmpty()) upsertBookRecommendations(recommendations)
+        if (evidence.isNotEmpty()) upsertRecommendationEvidence(evidence)
+    }
 
     @Query("SELECT * FROM books ORDER BY updatedAt DESC")
     fun observeBooks(): Flow<List<BookEntity>>
