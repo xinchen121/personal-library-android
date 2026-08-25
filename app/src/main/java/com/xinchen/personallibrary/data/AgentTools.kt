@@ -444,13 +444,15 @@ class LocalToolExecutor(
         }.trim())
     }
 
-    private suspend fun findBook(query: String) = dao.getAllBooks().let { books ->
+    private suspend fun resolvableBooks() = dao.getAllBooks() + dao.getRecommendationCandidates().map { it.toBook() }
+
+    private suspend fun findBook(query: String) = resolvableBooks().let { books ->
         val quoted = Regex("《([^》]+)》").find(query)?.groupValues?.getOrNull(1)
         books.firstOrNull { quoted != null && (it.title.contains(quoted) || quoted.contains(it.title)) }
             ?: books.filter { query.contains(it.title) }.maxByOrNull { it.title.length }
     }
 
-    private suspend fun resolveBook(call: ToolCall) = call.arguments["currentBookId"]?.let { currentId -> dao.getAllBooks().firstOrNull { it.id == currentId } }
+    private suspend fun resolveBook(call: ToolCall) = call.arguments["currentBookId"]?.let { currentId -> resolvableBooks().firstOrNull { it.id == currentId } }
         ?: findBook(call.arguments["query"].orEmpty())
 
     private fun toolEvidence(item: EvidenceChunkEntity) = ToolEvidence(item.id.toString(), item.bookTitle, item.chapterTitle, item.content, item.bookId.orEmpty())

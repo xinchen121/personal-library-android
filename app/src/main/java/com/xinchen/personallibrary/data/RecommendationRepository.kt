@@ -196,7 +196,7 @@ class RecommendationRepository(private val dao: LibraryDao) {
     }
 }
 
-private fun RecommendationCandidateEntity.toBook() = BookEntity(
+internal fun RecommendationCandidateEntity.toBook() = BookEntity(
     id = id,
     source = "weread_candidate",
     title = title,

@@ -15,6 +15,7 @@ import com.xinchen.personallibrary.data.local.HighlightEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
 import com.xinchen.personallibrary.data.local.ProfileClaimEntity
 import com.xinchen.personallibrary.data.local.ReflectionEntity
+import com.xinchen.personallibrary.data.local.RecommendationCandidateEntity
 import com.xinchen.personallibrary.data.local.ThoughtEntity
 import com.xinchen.personallibrary.data.local.TimelinePeriodEntity
 import kotlinx.coroutines.runBlocking
@@ -146,6 +147,29 @@ class AgentToolInstrumentedTest {
         val result = executor.execute(com.xinchen.personallibrary.data.ToolCall("get_book_stats", mapOf("query" to "这本书有多少条划线", "currentBookId" to "book:1")))
         assertTrue(result.content.contains("《亲密关系》"))
         assertTrue(result.content.contains("2 条划线"))
+    }
+
+    @Test
+    fun introductionResolvesAnUnreadRecommendationCandidateWithoutInventingUserEvidence() = runBlocking {
+        dao.upsertRecommendationCandidates(listOf(
+            RecommendationCandidateEntity(
+                id = "candidate:1",
+                title = "一生之敌",
+                author = "测试作者",
+                intro = "一本讨论行动阻力与长期改变的作品。",
+                category = "成长",
+            ),
+        ))
+
+        val result = executor.execute(com.xinchen.personallibrary.data.ToolCall(
+            "introduce_book",
+            mapOf("query" to "@《一生之敌》 介绍一下这本书", "currentBookId" to "candidate:1"),
+        ))
+
+        assertTrue(result.content.contains("《一生之敌》"))
+        assertTrue(result.content.contains("行动阻力与长期改变"))
+        assertTrue(result.content.contains("暂无可引用的用户想法"))
+        assertTrue(result.evidence.isEmpty())
     }
 
     @Test
