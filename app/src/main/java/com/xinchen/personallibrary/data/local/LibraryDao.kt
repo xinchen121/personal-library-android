@@ -109,8 +109,14 @@ interface LibraryDao {
     @Query("SELECT * FROM highlights")
     suspend fun getAllHighlights(): List<HighlightEntity>
 
+    @Query("SELECT * FROM highlights ORDER BY createdAt DESC")
+    fun observeAllHighlights(): Flow<List<HighlightEntity>>
+
     @Query("SELECT * FROM reflections")
     suspend fun getAllReflections(): List<ReflectionEntity>
+
+    @Query("SELECT * FROM reflections ORDER BY createdAt DESC")
+    fun observeAllReflections(): Flow<List<ReflectionEntity>>
 
     @Query("SELECT * FROM thoughts")
     suspend fun getAllThoughts(): List<ThoughtEntity>

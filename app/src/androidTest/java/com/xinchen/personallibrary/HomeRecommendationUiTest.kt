@@ -9,11 +9,15 @@ import androidx.compose.ui.test.performClick
 import com.xinchen.personallibrary.ui.Book
 import com.xinchen.personallibrary.ui.HomeRecommendation
 import com.xinchen.personallibrary.ui.HomeScreen
+import com.xinchen.personallibrary.ui.Highlight
+import com.xinchen.personallibrary.ui.HighlightArchiveScreen
 import com.xinchen.personallibrary.ui.ReaderScreen
 import com.xinchen.personallibrary.ui.RelatedBookCard
 import com.xinchen.personallibrary.ui.theme.XinchenTheme
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 class HomeRecommendationUiTest {
     @get:Rule
@@ -121,5 +125,73 @@ class HomeRecommendationUiTest {
         composeRule.onNodeWithText("为什么此刻推荐给你").assertIsDisplayed()
         composeRule.onNodeWithText(explanation).assertIsDisplayed()
         composeRule.onAllNodesWithText("FACT", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun dashboardMetricsOpenTheMatchingArchive() {
+        var route = ""
+        composeRule.setContent {
+            XinchenTheme {
+                HomeScreen(
+                    books = listOf(Book("book:1", "测试书", "", highlightCount = 2, reflectionCount = 1)),
+                    thoughts = emptyList(),
+                    activityTimestamps = emptyList(),
+                    recommendations = emptyList(),
+                    personalizationReady = false,
+                    timelineLoading = false,
+                    onRefreshRecommendations = {},
+                    onFeedback = { _, _ -> },
+                    onOpenRecommendation = {},
+                    onNavigate = { route = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("书架").performClick()
+        assertEquals("library", route)
+        composeRule.onNodeWithText("划线").performClick()
+        assertEquals("highlights", route)
+        composeRule.onNodeWithText("想法").performClick()
+        assertEquals("thoughts", route)
+    }
+
+    @Test
+    fun highlightArchiveReturnsToTheOwningBook() {
+        var openedBookId = ""
+        composeRule.setContent {
+            XinchenTheme {
+                HighlightArchiveScreen(
+                    listOf(Highlight("h:1", "第一章", "一条跨书可浏览的原文", "2026-08-25", "book:1", "测试书")),
+                ) { openedBookId = it }
+            }
+        }
+
+        composeRule.onNodeWithText("一条跨书可浏览的原文", substring = true).assertIsDisplayed().performClick()
+        assertEquals("book:1", openedBookId)
+    }
+
+    @Test
+    fun readerActionsStayBelowTabsAndAboveBookContent() {
+        composeRule.setContent {
+            XinchenTheme {
+                ReaderScreen(
+                    Book("book:1", "测试书", ""),
+                    null,
+                    listOf(Highlight("h:1", "第一章", "目标原文", "2026-08-25")),
+                    emptyList(),
+                    emptyList(),
+                    false,
+                    {},
+                    {},
+                    {},
+                )
+            }
+        }
+
+        val tabTop = composeRule.onNodeWithText("划线 1").fetchSemanticsNode().boundsInRoot.top
+        val actionTop = composeRule.onNodeWithText("✦ 围绕本书问 AI").fetchSemanticsNode().boundsInRoot.top
+        val contentTop = composeRule.onNodeWithText("目标原文", substring = true).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(actionTop > tabTop)
+        assertTrue(actionTop < contentTop)
     }
 }

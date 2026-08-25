@@ -56,8 +56,8 @@ import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
 data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null, val intro: String = "", val category: String = "", val deepLink: String? = null, val readingState: String = "UNKNOWN")
-data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
-data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
+data class Highlight(val id: String, val chapter: String, val text: String, val date: String, val bookId: String = "", val bookTitle: String = "")
+data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String, val bookId: String = "", val bookTitle: String = "")
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
 data class CitationCard(val citationId: String, val source: String, val excerpt: String, val reason: String)
 data class AnswerSectionCard(val statement: String, val citations: List<CitationCard>)
@@ -73,6 +73,7 @@ data class RelatedBookCard(val book: Book, val relationType: String, val summary
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val activityTimestamps: List<Long> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
+    val libraryHighlights: List<Highlight> = emptyList(), val libraryReflections: List<Reflection> = emptyList(),
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
     val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
@@ -135,6 +136,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val mappedThoughts = thoughts.map { Thought(it.id, it.content, it.source, it.mood, formatDate(it.createdAt)) }
                 Triple(mappedBooks, mappedThoughts, count)
             }.collect { (books, thoughts, count) -> _uiState.update { state -> state.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = state.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } ?: selected } ?: books.firstOrNull()) } }
+        }
+        viewModelScope.launch {
+            combine(dao.observeAllHighlights(), dao.observeAllReflections(), repository.books) { highlights, reflections, books ->
+                val titles = books.associate { it.id to it.title }
+                Pair(
+                    highlights.map { Highlight(it.id, it.chapterTitle.ifBlank { "全书划线" }, it.text, formatUnixDate(it.createdAt), it.bookId, titles[it.bookId].orEmpty()) },
+                    reflections.map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt), it.bookId, titles[it.bookId].orEmpty()) },
+                )
+            }.collect { (highlights, reflections) ->
+                _uiState.update { it.copy(libraryHighlights = highlights, libraryReflections = reflections) }
+            }
         }
         viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
@@ -223,8 +235,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             runCatching { bookRelationRepository.refresh(book.id) }
-            val highlights = repository.getHighlights(book.id).map { Highlight(it.id, it.chapterTitle.ifBlank { "未分类章节" }, it.text, formatUnixDate(it.createdAt)) }
-            val reflections = repository.getReflections(book.id).map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt)) }
+            val highlights = repository.getHighlights(book.id).map { Highlight(it.id, it.chapterTitle.ifBlank { "未分类章节" }, it.text, formatUnixDate(it.createdAt), book.id, book.title) }
+            val reflections = repository.getReflections(book.id).map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt), book.id, book.title) }
             _uiState.update { current -> if (current.selectedBook?.id == book.id) current.copy(highlights = highlights, reflections = reflections, isLoadingBook = false) else current }
         }
     }
