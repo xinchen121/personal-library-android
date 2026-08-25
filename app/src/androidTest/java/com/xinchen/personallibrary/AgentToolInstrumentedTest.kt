@@ -125,5 +125,10 @@ class AgentToolInstrumentedTest {
         val stable = repository.refreshHome(force = false)
         assertEquals(first.map { it.id }, stable.map { it.id })
         assertNotNull(dao.getActiveRecommendationBatch("HOME"))
+
+        val rejectedBook = first.first()
+        val reranked = repository.recordFeedback(rejectedBook.id, rejectedBook.book.id, "NOT_INTERESTED")
+        assertFalse(reranked.any { it.book.id == rejectedBook.book.id })
+        assertEquals("NOT_INTERESTED", dao.getRecommendationFeedback(rejectedBook.book.id).first().action)
     }
 }

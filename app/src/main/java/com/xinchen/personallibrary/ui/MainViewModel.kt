@@ -215,6 +215,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAiBookContext(book: Book) { _uiState.update { it.copy(aiContextBook = book) } }
     fun clearAiBookContext() { _uiState.update { it.copy(aiContextBook = null) } }
     fun refreshRecommendations() { viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } } }
+    fun feedbackRecommendation(item: HomeRecommendation, action: String) {
+        viewModelScope.launch {
+            runCatching { recommendationRepository.recordFeedback(item.id, item.book.id, action) }
+                .onSuccess { message(if (action == "NOT_INTERESTED") "已记住：不再推荐这本书" else "已换掉这条推荐") }
+                .onFailure { message("推荐反馈保存失败：${it.message ?: "未知错误"}") }
+        }
+    }
     fun consumeMessage() { _uiState.update { it.copy(saveMessage = null) } }
 
     fun selectCitation(citationId: String) {

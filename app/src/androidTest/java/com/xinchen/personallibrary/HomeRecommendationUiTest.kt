@@ -41,6 +41,7 @@ class HomeRecommendationUiTest {
                     activityTimestamps = emptyList(),
                     recommendations = recommendations,
                     onRefreshRecommendations = {},
+                    onFeedback = { _, _ -> },
                     onOpenRecommendation = {},
                     onNavigate = {},
                 )
@@ -51,6 +52,8 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("为什么是现在", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithText("推荐书 4", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("暂时不看", useUnmergedTree = true).assertCountEquals(3)
+        composeRule.onAllNodesWithText("不感兴趣", useUnmergedTree = true).assertCountEquals(3)
     }
 
     @Test

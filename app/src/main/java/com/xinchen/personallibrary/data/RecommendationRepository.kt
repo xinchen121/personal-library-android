@@ -6,6 +6,7 @@ import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
 import com.xinchen.personallibrary.data.local.RecommendationBatchEntity
 import com.xinchen.personallibrary.data.local.RecommendationEvidenceEntity
+import com.xinchen.personallibrary.data.local.RecommendationFeedbackEntity
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.min
@@ -126,6 +127,13 @@ class RecommendationRepository(private val dao: LibraryDao) {
         }
         dao.replaceRecommendations(batch, records, evidence)
         return records.zip(ranked).map { (record, item) -> record.toCard(item.input.book) }
+    }
+
+    suspend fun recordFeedback(recommendationId: String?, bookId: String, action: String, detail: String = ""): List<RecommendationCard> {
+        require(action in setOf("DISMISS", "NOT_INTERESTED", "OPEN", "HELPFUL")) { "不支持的推荐反馈" }
+        dao.insertRecommendationFeedback(RecommendationFeedbackEntity(UUID.randomUUID().toString(), recommendationId, bookId, action, detail.take(300)))
+        if (action in setOf("DISMISS", "NOT_INTERESTED") && recommendationId != null) dao.updateRecommendationStatus(recommendationId, action)
+        return refreshHome(force = true)
     }
 
     private fun BookRecommendationEntity.toCard(book: BookEntity) = RecommendationCard(id, book, fitType, score, reasonNow, matchedTopics.split('|').filter(String::isNotBlank), caveat)
