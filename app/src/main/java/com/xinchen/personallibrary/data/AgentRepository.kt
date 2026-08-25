@@ -44,6 +44,8 @@ class AgentRepository(private val gateway: AiGateway) {
             .put("tools", JSONArray(ToolRegistry.dynamicDefinitions.map { definition ->
                 JSONObject().put("id", definition.id).put("name", definition.name)
                     .put("description", definition.description).put("risk", definition.risk.name)
+                    .put("intent", definition.intent.name).put("resultKind", definition.resultKind.name)
+                    .put("answerPolicy", definition.answerPolicy.name)
             }))
             .put("observations", observationsJson(observations))
             .put("pageContext", JSONObject().apply {

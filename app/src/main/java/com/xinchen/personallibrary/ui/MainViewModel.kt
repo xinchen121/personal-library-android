@@ -33,6 +33,7 @@ import com.xinchen.personallibrary.data.AgentRelatedBookContext
 import com.xinchen.personallibrary.data.LocalToolExecutor
 import com.xinchen.personallibrary.data.ToolExecutionResult
 import com.xinchen.personallibrary.data.ToolEvidence
+import com.xinchen.personallibrary.data.ToolResultValidator
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
@@ -711,7 +712,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isAnswering = true, activeToolName = firstToolName, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
             val traces = mutableListOf<ToolTrace>()
             val results = mutableListOf<ToolExecutionResult>()
-            runCatching {
+            try {
                 plan.calls.take(3).forEach { originalCall ->
                     val contextBook = _uiState.value.aiContextBook
                     val call = originalCall.copy(arguments = originalCall.arguments.toMutableMap().apply {
@@ -723,11 +724,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     results += result
                     traces += ToolTrace(call.toolId, com.xinchen.personallibrary.data.ToolRegistry.definition(call.toolId)?.name ?: call.toolId, plan.reason, result.content.lineSequence().firstOrNull().orEmpty().take(120), duration, true)
                 }
-                results.joinToString("\n\n") { it.content } to results.flatMap { it.evidence }.distinctBy { it.ownerId }
-            }.onSuccess { (response, evidence) ->
-                persistToolResponse(query, response, evidence)
-                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "TOOL_RESULT", aiError = null, toolTrace = traces) }
-            }.onFailure { error ->
+                val validation = ToolResultValidator.validate(plan, results)
+                if (!validation.isValid) {
+                    traces += ToolTrace(plan.calls.first().toolId, "结果契约校验", plan.reason, validation.reason, 0, false)
+                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, toolTrace = traces) }
+                    executeDynamicAgent(query)
+                    return@launch
+                }
+                val evidence = results.flatMap { it.evidence }.distinctBy { it.ownerId }
+                if (plan.useModelAfterTools) {
+                    val workerUrl = embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank) ?: error("AI Worker 尚未配置，无法整理这次工具结果")
+                    _uiState.update { it.copy(activeToolName = "正在根据本地证据组织回答", toolTrace = traces) }
+                    val observations = results.map { AgentObservation(it.toolId, it.content, it.evidence) }
+                    val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    finishAgentAnswer(
+                        query,
+                        answer,
+                        observations,
+                        traces,
+                        listOf(AgentStepTrace(1, "DETERMINISTIC_TOOL", plan.reason, plan.calls.firstOrNull()?.toolId)),
+                    )
+                } else {
+                    val response = results.joinToString("\n\n") { it.content }
+                    persistToolResponse(query, response, evidence)
+                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "TOOL_RESULT", aiError = null, toolTrace = traces) }
+                }
+            } catch (error: Throwable) {
                 traces += ToolTrace(plan.calls.firstOrNull()?.toolId.orEmpty(), "本地工具", plan.reason, error.message ?: "执行失败", 0, false)
                 _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败", toolTrace = traces) }
             }

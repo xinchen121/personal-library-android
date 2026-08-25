@@ -6,12 +6,23 @@ import java.time.Instant
 import java.time.ZoneId
 
 enum class ToolRisk { READ_ONLY, WRITE, DESTRUCTIVE }
+enum class ToolIntent {
+    CAPABILITY, LIBRARY_COUNT, BOOK_LIST, BOOK_COUNT, BOOK_NOTES, BOOK_SEARCH,
+    KEYWORD_SEARCH, KEYWORD_COUNT, PROFILE_READ, CONVERSATION_SEARCH, TIMELINE_READ,
+    RECOMMEND_BOOKS, REFRESH_RECOMMENDATIONS, EXPLAIN_RECOMMENDATION,
+    BOOK_RELATIONS, COMPARE_BOOKS, INTRODUCE_BOOK, WRITE_ACTION, GENERAL_READ,
+}
+enum class ToolResultKind { GENERIC, LIBRARY_STATS, BOOK_LIST, BOOK_STATS, EVIDENCE_LIST, RECOMMENDATION_LIST, BOOK_OVERVIEW }
+enum class ToolAnswerPolicy { DIRECT, MODEL_SYNTHESIS }
 
 data class ToolDefinition(
     val id: String,
     val name: String,
     val description: String,
     val risk: ToolRisk = ToolRisk.READ_ONLY,
+    val intent: ToolIntent = ToolIntent.GENERAL_READ,
+    val resultKind: ToolResultKind = ToolResultKind.GENERIC,
+    val answerPolicy: ToolAnswerPolicy = ToolAnswerPolicy.DIRECT,
 )
 
 data class ToolCall(
@@ -34,13 +45,37 @@ data class ToolExecutionResult(
     val changedState: Boolean = false,
     val answerReady: Boolean = true,
     val evidence: List<ToolEvidence> = emptyList(),
+    val resultKind: ToolResultKind = ToolResultKind.GENERIC,
+    val itemCount: Int? = null,
 )
 
 data class AgentPlan(
     val calls: List<ToolCall>,
     val useModelAfterTools: Boolean,
     val reason: String,
+    val intent: ToolIntent,
+    val expectedResultKind: ToolResultKind,
 )
+
+data class ToolResultValidation(val isValid: Boolean, val reason: String = "")
+
+object ToolResultValidator {
+    fun validate(plan: AgentPlan, results: List<ToolExecutionResult>): ToolResultValidation {
+        if (results.size != plan.calls.size) return ToolResultValidation(false, "工具返回数量与计划不一致")
+        plan.calls.zip(results).forEach { (call, result) ->
+            if (call.toolId != result.toolId) return ToolResultValidation(false, "工具返回来源与计划不一致")
+            val definition = ToolRegistry.definition(call.toolId) ?: return ToolResultValidation(false, "工具没有注册契约")
+            if (definition.risk == ToolRisk.READ_ONLY && result.changedState) return ToolResultValidation(false, "只读工具报告了写入操作")
+            if (definition.resultKind != ToolResultKind.GENERIC && result.resultKind != definition.resultKind) {
+                return ToolResultValidation(false, "${definition.name}返回了错误的结果类型")
+            }
+            if (definition.resultKind in setOf(ToolResultKind.BOOK_LIST, ToolResultKind.RECOMMENDATION_LIST, ToolResultKind.EVIDENCE_LIST) && result.itemCount == null) {
+                return ToolResultValidation(false, "${definition.name}缺少可核对的结果数量")
+            }
+        }
+        return ToolResultValidation(true)
+    }
+}
 
 /**
  * Fast local planner. High-confidence deterministic requests are intercepted here;
@@ -50,6 +85,8 @@ object AgentPlanner {
     private val countCues = listOf("多少", "几本", "几条", "数量", "统计", "总共", "合计", "最多", "最少")
     private val libraryCues = listOf("书", "笔记", "划线", "想法", "书评", "书架")
     private val contentSearchCues = listOf("提到", "谈到", "写到", "出现", "包含", "关于", "涉及")
+    private val recommendationCues = listOf("推荐", "适合读", "该读什么", "看什么书", "读什么书")
+    private val bookIntroductionCues = listOf("介绍", "讲了什么", "讲什么", "故事情节", "内容梗概", "主要内容", "这是什么书")
 
     fun plan(input: String): AgentPlan? {
         val query = input.trim()
@@ -60,6 +97,11 @@ object AgentPlanner {
         if (listOf("重建向量", "更新向量", "重建检索", "更新检索数据").any(query::contains)) return plan("rebuild_embeddings", query, "明确要求重建本地向量")
         if (query.contains("切换") && listOf("小米", "MiMo", "DeepSeek", "GLM", "GPT", "Claude").any(query::contains)) return plan("switch_ai_model", query, "明确要求切换 AI 模型")
         val hasCurrentBookCue = query.contains("这本书") || query.startsWith("本书") || Regex("[，。！？、\\s]本书").containsMatchIn(query)
+        val hasNamedBookCue = query.contains('《') && query.contains('》')
+        if (listOf("换一批", "换一组", "重新推荐", "刷新推荐").any(query::contains)) return plan("refresh_recommendations", query, "明确要求更换首页推荐批次")
+        if (query.contains("为什么") && query.contains("推荐")) return plan("explain_recommendation", query, "明确询问推荐依据")
+        if (recommendationCues.any(query::contains)) return plan("recommend_books", query, "明确要求推荐书籍；动作意图优先于“几本”等数量词")
+        if ((hasCurrentBookCue || hasNamedBookCue) && bookIntroductionCues.any(query::contains)) return plan("introduce_book", query, "需要结合书籍资料和用户真实阅读痕迹介绍当前书籍")
         if (hasCurrentBookCue) {
             if (countCues.any(query::contains) && listOf("笔记", "划线", "想法", "书评", "进度").any(query::contains)) return plan("get_book_stats", query, "当前书籍的精确统计问题")
             if (listOf("笔记", "划线", "想法", "书评").any(query::contains) && listOf("哪些", "查看", "列出", "原文").any(query::contains)) return plan("get_book_notes", query, "读取当前书籍的原始笔记")
@@ -100,11 +142,16 @@ object AgentPlanner {
         return null
     }
 
-    private fun plan(toolId: String, query: String, reason: String) = AgentPlan(
-        calls = listOf(ToolCall(toolId, mapOf("query" to query))),
-        useModelAfterTools = false,
-        reason = reason,
-    )
+    private fun plan(toolId: String, query: String, reason: String): AgentPlan {
+        val definition = requireNotNull(ToolRegistry.definition(toolId)) { "工具 $toolId 尚未注册" }
+        return AgentPlan(
+            calls = listOf(ToolCall(toolId, mapOf("query" to query))),
+            useModelAfterTools = definition.answerPolicy == ToolAnswerPolicy.MODEL_SYNTHESIS,
+            reason = reason,
+            intent = definition.intent,
+            expectedResultKind = definition.resultKind,
+        )
+    }
 
     internal fun extractKeyword(query: String): String {
         Regex("[“\"《]([^”\"》]{2,})[”\"》]").find(query)?.groupValues?.getOrNull(1)?.let { return it }
@@ -128,6 +175,7 @@ class LocalToolExecutor(
         "list_books" -> listBooks(call)
         "get_book_stats" -> bookStats(call)
         "get_book_notes" -> bookNotes(call)
+        "introduce_book" -> introduceBook(call)
         "search_book_context" -> scopedBookSearch(call)
         "keyword_search" -> keywordSearch(call)
         "count_keyword_occurrences" -> countKeywordOccurrences(call)
@@ -138,15 +186,22 @@ class LocalToolExecutor(
     }
 
     private suspend fun executeRecommendationTool(call: ToolCall): ToolExecutionResult? = when (call.toolId) {
-        "recommend_books", "explain_recommendation" -> recommendBooks(call)
+        "recommend_books", "explain_recommendation" -> recommendBooks(call, refresh = false)
+        "refresh_recommendations" -> recommendBooks(call, refresh = true)
         "get_book_relations" -> bookRelations(call)
         "compare_books" -> compareBooks(call)
         else -> null
     }
 
-    private suspend fun recommendBooks(call: ToolCall): ToolExecutionResult {
-        val recommendations = recommendationRepository.refreshHome(force = true)
-        if (recommendations.isEmpty()) return ToolExecutionResult(call.toolId, "当前书架还没有足够数据形成推荐。")
+    private suspend fun recommendBooks(call: ToolCall, refresh: Boolean): ToolExecutionResult {
+        val recommendations = if (refresh) recommendationRepository.refreshHome(force = true) else recommendationRepository.currentHome()
+        if (recommendations.isEmpty()) return ToolExecutionResult(
+            call.toolId,
+            "首页当前没有可用推荐。请先建立思想时间轴；如果时间轴已经存在，可以在首页点击“换一组”生成新推荐。",
+            changedState = refresh,
+            resultKind = ToolResultKind.RECOMMENDATION_LIST,
+            itemCount = 0,
+        )
         val evidence = recommendations.flatMap { item ->
             dao.getRecommendationEvidence("RECOMMENDATION", item.id).mapNotNull { link -> link.evidenceId.toLongOrNull()?.let { dao.getEvidenceChunk(it) } }
         }.distinctBy(EvidenceChunkEntity::id).take(12)
@@ -158,7 +213,48 @@ class LocalToolExecutor(
                 append('\n')
             }
         }.trim()
-        return ToolExecutionResult(call.toolId, content, evidence = evidence.map(::toolEvidence))
+        return ToolExecutionResult(
+            call.toolId,
+            content,
+            changedState = refresh,
+            evidence = evidence.map(::toolEvidence),
+            resultKind = ToolResultKind.RECOMMENDATION_LIST,
+            itemCount = recommendations.size,
+        )
+    }
+
+    private suspend fun introduceBook(call: ToolCall): ToolExecutionResult {
+        val book = resolveBook(call) ?: return ToolExecutionResult(
+            call.toolId,
+            "没有在本地书架中识别到要介绍的书。请从书籍详情页进入 AI，或写出《书名》。",
+            resultKind = ToolResultKind.BOOK_OVERVIEW,
+            itemCount = 0,
+        )
+        val allEvidence = dao.getEvidenceForBook(book.id, 32)
+        val reflections = allEvidence.filter { it.sourceType == "reflection" }.take(5)
+        val highlights = allEvidence.filter { it.sourceType == "highlight" }.take(5)
+        val selected = (reflections + highlights).distinctBy(EvidenceChunkEntity::id).take(8)
+        val content = buildString {
+            append("【书籍资料】\n")
+            append("书名：《${book.title}》\n")
+            if (book.author.isNotBlank()) append("作者：${book.author}\n")
+            if (book.category.isNotBlank()) append("分类：${book.category}\n")
+            append("阅读进度：${(book.readingProgress * 100).toInt()}%；划线 ${book.highlightCount} 条；想法 ${book.reflectionCount} 条。\n")
+            append("书籍简介：${book.intro.trim().ifBlank { "本地书籍资料暂未提供简介。" }}\n\n")
+            append("【用户本人写下的想法】\n")
+            if (reflections.isEmpty()) append("暂无可引用的用户想法。\n") else reflections.forEachIndexed { index, item ->
+                append("${index + 1}. ${item.chapterTitle.ifBlank { "未标章节" }}：${item.content}\n")
+            }
+            append("\n【用户保存的划线】\n")
+            if (highlights.isEmpty()) append("暂无可引用的划线。\n") else highlights.forEachIndexed { index, item ->
+                append("${index + 1}. ${item.chapterTitle.ifBlank { "未标章节" }}：${item.content}\n")
+            }
+            append("\n整理要求：先介绍故事或核心内容，再根据上述真实痕迹解释用户可能关注的部分；只在有用户想法或划线依据时给出具体、克制的积极反馈，不能仅凭阅读进度或数量夸奖。")
+        }
+        val evidence = selected.map { item ->
+            toolEvidence(item).copy(scope = if (item.sourceType == "reflection") "USER_REFLECTION" else "USER_HIGHLIGHT")
+        }
+        return ToolExecutionResult(call.toolId, content, evidence = evidence, resultKind = ToolResultKind.BOOK_OVERVIEW, itemCount = 1)
     }
 
     private suspend fun bookRelations(call: ToolCall): ToolExecutionResult {
@@ -230,12 +326,12 @@ class LocalToolExecutor(
                 ranking.forEachIndexed { index, book -> append("${index + 1}. 《${book.title}》：${book.highlightCount + book.reflectionCount} 条（划线 ${book.highlightCount}，想法 ${book.reflectionCount}）\n") }
             }
         }.trim()
-        return ToolExecutionResult(call.toolId, answer)
+        return ToolExecutionResult(call.toolId, answer, resultKind = ToolResultKind.LIBRARY_STATS)
     }
 
     private suspend fun listBooks(call: ToolCall): ToolExecutionResult {
         val books = dao.getAllBooks().sortedByDescending { it.updatedAt }
-        if (books.isEmpty()) return ToolExecutionResult(call.toolId, "你的本地图书馆目前还没有书籍。")
+        if (books.isEmpty()) return ToolExecutionResult(call.toolId, "你的本地图书馆目前还没有书籍。", resultKind = ToolResultKind.BOOK_LIST, itemCount = 0)
         val content = buildString {
             append("你的书架目前有 ${books.size} 本书：\n")
             books.take(30).forEachIndexed { index, book ->
@@ -245,7 +341,7 @@ class LocalToolExecutor(
             }
             if (books.size > 30) append("其余 ${books.size - 30} 本可在书架页面查看。")
         }.trim()
-        return ToolExecutionResult(call.toolId, content)
+        return ToolExecutionResult(call.toolId, content, resultKind = ToolResultKind.BOOK_LIST, itemCount = books.size)
     }
 
     private suspend fun bookStats(call: ToolCall): ToolExecutionResult {

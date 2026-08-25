@@ -112,6 +112,13 @@ class RecommendationRepository(private val dao: LibraryDao) {
         recommendations.distinctBy(BookRecommendationEntity::id).take(3).mapNotNull { item -> byId[item.bookId]?.let { book -> item.toCard(book) } }
     }
 
+    /** Reads exactly the currently active home batch without generating or replacing recommendations. */
+    suspend fun currentHome(now: Long = System.currentTimeMillis()): List<RecommendationCard> {
+        val batch = dao.getActiveRecommendationBatch("HOME", now) ?: return emptyList()
+        val books = (dao.getAllBooks() + dao.getRecommendationCandidates().map(RecommendationCandidateEntity::toBook)).associateBy(BookEntity::id)
+        return dao.getRecommendationsForBatch(batch.id).mapNotNull { item -> books[item.bookId]?.let { item.toCard(it) } }.take(3)
+    }
+
     suspend fun refreshHome(force: Boolean = false, now: Long = System.currentTimeMillis()): List<RecommendationCard> {
         val timeline = dao.getRecentTimelinePeriods(1).firstOrNull()
         val narrative = dao.getProfileClaim(ProfileRepository.NARRATIVE_ID)?.takeIf { it.status != "REJECTED" }

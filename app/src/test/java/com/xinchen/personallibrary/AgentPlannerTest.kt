@@ -1,9 +1,13 @@
 package com.xinchen.personallibrary
 
 import com.xinchen.personallibrary.data.AgentPlanner
+import com.xinchen.personallibrary.data.ToolExecutionResult
+import com.xinchen.personallibrary.data.ToolResultKind
+import com.xinchen.personallibrary.data.ToolResultValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPlannerTest {
@@ -70,4 +74,35 @@ class AgentPlannerTest {
         "compare_books",
         AgentPlanner.plan("这本书和《自由论》有什么冲突")!!.calls.single().toolId,
     )
+
+    @Test fun recommendationActionWinsOverBookQuantityCue() {
+        val plan = AgentPlanner.plan("你现在给我推荐几本书")!!
+        assertEquals("recommend_books", plan.calls.single().toolId)
+        assertFalse(plan.useModelAfterTools)
+    }
+
+    @Test fun explicitRefreshUsesTheWriteRecommendationTool() = assertEquals(
+        "refresh_recommendations",
+        AgentPlanner.plan("给我换一批推荐")!!.calls.single().toolId,
+    )
+
+    @Test fun currentBookIntroductionUsesGroundedModelSynthesis() {
+        val plan = AgentPlanner.plan("@《长安的荔枝》 请详细介绍一下这本书")!!
+        assertEquals("introduce_book", plan.calls.single().toolId)
+        assertTrue(plan.useModelAfterTools)
+    }
+
+    @Test fun plainLibraryCountStillUsesStatisticsTool() = assertEquals(
+        "get_library_stats",
+        AgentPlanner.plan("我的书架一共有几本书")!!.calls.single().toolId,
+    )
+
+    @Test fun resultContractRejectsStatisticsReturnedForRecommendation() {
+        val plan = AgentPlanner.plan("推荐几本书")!!
+        val validation = ToolResultValidator.validate(
+            plan,
+            listOf(ToolExecutionResult("recommend_books", "共有 116 本书", resultKind = ToolResultKind.LIBRARY_STATS)),
+        )
+        assertFalse(validation.isValid)
+    }
 }
