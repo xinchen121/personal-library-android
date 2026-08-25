@@ -11,8 +11,10 @@ import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.HighlightEntity
 import com.xinchen.personallibrary.data.local.LibraryDao
+import com.xinchen.personallibrary.data.local.ProfileClaimEntity
 import com.xinchen.personallibrary.data.local.ReflectionEntity
 import com.xinchen.personallibrary.data.local.ThoughtEntity
+import com.xinchen.personallibrary.data.local.TimelinePeriodEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,6 +49,8 @@ class AgentToolInstrumentedTest {
         dao.upsertReflections(listOf(ReflectionEntity("r1", "book:1", 1, "承诺", "我更重视关系中的真诚承诺。", null, null, 1_700_000_003)))
         dao.insertThought(ThoughtEntity(content = "我想更清楚地理解自由与责任。", source = "测试", mood = "思考"))
         LocalAnalysisIndexer(dao).rebuild()
+        dao.upsertProfileClaim(ProfileClaimEntity("profile_narrative_v1", "用户近期关注关系、自由与责任。", "NARRATIVE", confidence = .8f, contentHash = "profile-v1"))
+        dao.insertTimelinePeriods(listOf(TimelinePeriodEntity("period:1", 1_699_900_000, 1_700_100_000, "理解边界", "重新理解自由与责任", "近期从关系中的承诺转向边界与责任。", .8f, "关系|自由|责任")))
         Unit
     }
 

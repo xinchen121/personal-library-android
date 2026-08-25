@@ -136,7 +136,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
@@ -163,7 +163,7 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, personalizationReady: Boolean, timelineLoading: Boolean, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
     val highlights = books.sumOf { it.highlightCount }
     val reflections = books.sumOf { it.reflectionCount } + thoughts.size
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,34 +171,7 @@ internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTime
         DashboardMetric("划线", "$highlights", "条", SoftPurple, Modifier.weight(1f))
         DashboardMetric("想法", "$reflections", "条", SoftCoral, Modifier.weight(1f))
     }
-    if (recommendations.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("此刻推荐", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("换一组", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRefreshRecommendations() })
-        }
-        recommendations.forEachIndexed { index, item ->
-            Card(
-                Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable { onOpenRecommendation(item) },
-                shape = RoundedCornerShape(21.dp),
-                colors = CardDefaults.cardColors(containerColor = if (index == 0) Ink else Color.White),
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                    BookCover(item.book, Modifier.width(62.dp).height(88.dp))
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(if (item.fitType == "CONTINUE") "继续读" else if (item.fitType == "REFLECT") "重新思考" else "探索一下", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(item.book.title, color = if (index == 0) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                        Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                        Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
-                        if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("暂时不看", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "DISMISS") })
-                            Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "NOT_INTERESTED") })
-                        }
-                    }
-                }
-            }
-        }
-    }
+    PersonalizationRecommendationSection(books.isNotEmpty(), personalizationReady, timelineLoading, recommendations, onRefreshRecommendations, onFeedback, onOpenRecommendation) { onNavigate("timeline") }
     if (books.isNotEmpty()) {
         SectionTitle("正在阅读 · 书封")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,6 +207,66 @@ internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTime
     SectionTitle("最近记录")
     if (thoughts.isEmpty()) Text("还没有个人记录。写下第一条想法后，它会出现在这里。", color = Faint, fontSize = 13.sp)
     thoughts.take(3).forEach { ThoughtCard(it.content, listOf(it.date, it.source).filter(String::isNotBlank).joinToString(" · "), "#${it.mood}") }
+}
+
+@Composable
+private fun PersonalizationRecommendationSection(
+    hasBooks: Boolean,
+    ready: Boolean,
+    loading: Boolean,
+    recommendations: List<HomeRecommendation>,
+    onRefresh: () -> Unit,
+    onFeedback: (HomeRecommendation, String) -> Unit,
+    onOpen: (HomeRecommendation) -> Unit,
+    onOpenTimeline: () -> Unit,
+) {
+    if (hasBooks && !ready) {
+        Card(
+            Modifier.fillMaxWidth().padding(top = 22.dp).clickable(onClick = onOpenTimeline),
+            shape = RoundedCornerShape(21.dp),
+            colors = CardDefaults.cardColors(containerColor = Ink),
+        ) {
+            Column(Modifier.padding(17.dp)) {
+                Text(if (loading) "正在建立思想时间轴" else "先建立思想时间轴", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (loading) "分析完成后，才会根据你的阶段变化推荐未读书。" else "形成综合画像和阶段变化后，这里才会出现真正与你有关的推荐。",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    modifier = Modifier.padding(top = 7.dp),
+                )
+                Text("前往时间轴 →", color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+        return
+    }
+    if (recommendations.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("此刻推荐", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("换一组", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onRefresh))
+    }
+    recommendations.forEachIndexed { index, item ->
+        Card(
+            Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable { onOpen(item) },
+            shape = RoundedCornerShape(21.dp),
+            colors = CardDefaults.cardColors(containerColor = if (index == 0) Ink else Color.White),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                BookCover(item.book, Modifier.width(62.dp).height(88.dp))
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(if (item.fitType == "CONTINUE") "继续读" else if (item.fitType == "REFLECT") "重新思考" else "探索一下", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(item.book.title, color = if (index == 0) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+                    if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("暂时不看", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "DISMISS") })
+                        Text("不感兴趣", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onFeedback(item, "NOT_INTERESTED") })
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun DashboardMetric(label: String, value: String, unit: String, background: Color, modifier: Modifier) {

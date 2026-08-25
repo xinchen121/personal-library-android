@@ -12,6 +12,7 @@ import com.xinchen.personallibrary.data.CitationDetail
 import com.xinchen.personallibrary.data.CitationRepository
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
+import com.xinchen.personallibrary.data.PersonalizationReadiness
 import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.RecommendationRepository
 import com.xinchen.personallibrary.data.BookRelationRepository
@@ -84,6 +85,7 @@ data class MainUiState(
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
     val relatedBooks: List<RelatedBookCard> = emptyList(),
     val aiContextBook: Book? = null,
+    val personalizationReady: Boolean = false,
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -134,15 +136,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
         viewModelScope.launch {
+            combine(timelineRepository.periods, profileRepository.claims) { periods, claims ->
+                PersonalizationReadiness.isReady(
+                    periods.isNotEmpty(),
+                    claims.any { it.id == ProfileRepository.NARRATIVE_ID && it.status != "REJECTED" },
+                )
+            }.collect { ready -> _uiState.update { it.copy(personalizationReady = ready) } }
+        }
+        viewModelScope.launch {
             recommendationRepository.homeRecommendations.collect { items ->
                 _uiState.update { state -> state.copy(homeRecommendations = items.take(3).map { item ->
                     HomeRecommendation(item.id, item.book.let { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }, item.fitType, item.score, item.reasonNow, item.matchedTopics, item.caveat)
                 }) }
             }
-        }
-        viewModelScope.launch {
-            combine(repository.books, profileRepository.claims, timelineRepository.periods) { books, _, _ -> books.isNotEmpty() }
-                .collect { hasBooks -> if (hasBooks) runCatching { recommendationRepository.refreshHome() } }
         }
         viewModelScope.launch {
             profileRepository.claims.collect { claims ->
@@ -177,8 +183,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { error -> message("内置模型安装失败：${error.message ?: "未知错误"}") }
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
-            if (embeddingSettings.getWorkerUrl().isNotBlank()) runCatching { profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization(), selectedModelId()) }
-                .onFailure { Log.e("XinchenProfile", "Profile bootstrap failed", it) }
             if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = false, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
         }
@@ -214,7 +218,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectRecommendedBook(book: Book) = selectBook(book)
     fun setAiBookContext(book: Book) { _uiState.update { it.copy(aiContextBook = book) } }
     fun clearAiBookContext() { _uiState.update { it.copy(aiContextBook = null) } }
-    fun refreshRecommendations() { viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } } }
+    fun refreshRecommendations() {
+        if (!_uiState.value.personalizationReady) return message(PersonalizationReadiness.REQUIRED_MESSAGE)
+        viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } }
+    }
     fun feedbackRecommendation(item: HomeRecommendation, action: String) {
         viewModelScope.launch {
             runCatching { recommendationRepository.recordFeedback(item.id, item.book.id, action) }
@@ -373,6 +380,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun semanticSearch(query: String) {
         if (query.isBlank()) return
         val initialRoute = ChatRouter.decide(query)
+        if (
+            !_uiState.value.personalizationReady &&
+            PersonalizationReadiness.requiresTimeline(initialRoute.route, initialRoute.toolId, _uiState.value.aiContextBook != null)
+        ) {
+            _uiState.update {
+                it.copy(
+                    aiAnswer = PersonalizationReadiness.REQUIRED_MESSAGE,
+                    answerUncertainty = null,
+                    answerMode = "CHAT",
+                    aiError = null,
+                    retrievalQuery = query,
+                    retrievalTrace = emptyList(),
+                    toolTrace = emptyList(),
+                    agentTrace = emptyList(),
+                )
+            }
+            return
+        }
         if (initialRoute.route == ChatRoute.TEMPLATE) {
             val response = GreetingTemplatePool.render()
             viewModelScope.launch {
@@ -730,6 +755,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
                 .onSuccess { count ->
                     _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
+                    launch {
+                        runCatching { recommendationRepository.refreshHome(force = force) }
+                            .onFailure { error -> Log.e("XinchenRecommendation", "Recommendation refresh after timeline failed", error) }
+                    }
                 }
                 .onFailure { error ->
                     Log.e("XinchenTimeline", "Timeline generation failed", error)

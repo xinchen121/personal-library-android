@@ -40,6 +40,8 @@ class HomeRecommendationUiTest {
                     thoughts = emptyList(),
                     activityTimestamps = emptyList(),
                     recommendations = recommendations,
+                    personalizationReady = true,
+                    timelineLoading = false,
                     onRefreshRecommendations = {},
                     onFeedback = { _, _ -> },
                     onOpenRecommendation = {},
@@ -54,6 +56,30 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("推荐书 4", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("暂时不看", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithText("不感兴趣", useUnmergedTree = true).assertCountEquals(3)
+    }
+
+    @Test
+    fun homeRequiresTimelineBeforeShowingPersonalizedRecommendations() {
+        composeRule.setContent {
+            XinchenTheme {
+                HomeScreen(
+                    books = listOf(Book("book:1", "未读书", "")),
+                    thoughts = emptyList(),
+                    activityTimestamps = emptyList(),
+                    recommendations = emptyList(),
+                    personalizationReady = false,
+                    timelineLoading = false,
+                    onRefreshRecommendations = {},
+                    onFeedback = { _, _ -> },
+                    onOpenRecommendation = {},
+                    onNavigate = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("先建立思想时间轴").assertIsDisplayed()
+        composeRule.onNodeWithText("前往时间轴 →").assertIsDisplayed()
+        composeRule.onAllNodesWithText("此刻推荐").assertCountEquals(0)
     }
 
     @Test

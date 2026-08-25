@@ -86,32 +86,48 @@ object RecommendationScorer {
 }
 
 class RecommendationRepository(private val dao: LibraryDao) {
-    val homeRecommendations: Flow<List<RecommendationCard>> = combine(dao.observeRecommendations("HOME"), dao.observeBooks()) { recommendations, books ->
+    val homeRecommendations: Flow<List<RecommendationCard>> = combine(
+        dao.observeRecommendations("HOME"),
+        dao.observeBooks(),
+        dao.observeTimelinePeriods(),
+        dao.observeProfileClaims(),
+    ) { recommendations, books, periods, profiles ->
+        if (!PersonalizationReadiness.isReady(periods.isNotEmpty(), profiles.any { it.id == ProfileRepository.NARRATIVE_ID && it.status != "REJECTED" })) {
+            return@combine emptyList()
+        }
         val byId = books.associateBy(BookEntity::id)
         recommendations.distinctBy(BookRecommendationEntity::id).take(3).mapNotNull { item -> byId[item.bookId]?.let { book -> item.toCard(book) } }
     }
 
     suspend fun refreshHome(force: Boolean = false, now: Long = System.currentTimeMillis()): List<RecommendationCard> {
+        val timeline = dao.getRecentTimelinePeriods(1).firstOrNull()
+        val narrative = dao.getProfileClaim(ProfileRepository.NARRATIVE_ID)?.takeIf { it.status != "REJECTED" }
+        if (!PersonalizationReadiness.isReady(timeline != null, narrative != null)) {
+            dao.clearRecommendations("HOME")
+            return emptyList()
+        }
+        val readyTimeline = requireNotNull(timeline)
+        val readyNarrative = requireNotNull(narrative)
+        val profiles = dao.getActiveProfileClaims().filter { it.layer != "NARRATIVE" }
+        val profileVersion = hash(readyNarrative.contentHash + profiles.joinToString { it.contentHash })
         val existing = dao.getActiveRecommendationBatch("HOME", now)
-        if (!force && existing != null) {
+        if (!force && existing != null && existing.timelinePeriodId == readyTimeline.id && existing.profileVersion == profileVersion) {
             val books = dao.getAllBooks().associateBy(BookEntity::id)
             return dao.getRecommendationsForBatch(existing.id).mapNotNull { item -> books[item.bookId]?.let { item.toCard(it) } }
         }
         val books = dao.getAllBooks()
         if (books.isEmpty()) return emptyList()
-        val profiles = dao.getActiveProfileClaims().filter { it.layer != "NARRATIVE" }
-        val timeline = dao.getRecentTimelinePeriods(1).firstOrNull()
         val knownTopics = listOf("自我成长", "情绪", "关系", "工作", "阅读", "价值观", "自由", "责任", "边界", "亲密", "学习", "行动")
         val contextText = buildString {
             profiles.take(30).forEach { append(it.statement).append(' ') }
-            timeline?.let { append(it.topics).append(' ').append(it.summary) }
+            append(readyTimeline.topics).append(' ').append(readyTimeline.summary)
         }
-        val topics = (timeline?.topics.orEmpty().split('|', ',', '、') + knownTopics.filter(contextText::contains)).map(String::trim).filter { it.length >= 2 }.distinct()
+        val topics = (readyTimeline.topics.split('|', ',', '、') + knownTopics.filter(contextText::contains)).map(String::trim).filter { it.length >= 2 }.distinct()
         val feedback = dao.getAllRecommendationFeedback().groupBy { it.bookId }.mapValues { (_, items) -> items.mapTo(hashSetOf()) { it.action } }
         val inputs = books.map { book -> RecommendationInput(book, dao.getEvidenceForBook(book.id), feedback[book.id].orEmpty()) }
         val ranked = RecommendationScorer.rank(inputs, topics, now)
         val contextHash = hash(contextText + books.joinToString { "${it.id}:${it.updatedAt}" })
-        val batch = RecommendationBatchEntity(UUID.randomUUID().toString(), "HOME", contextHash, profiles.joinToString { it.contentHash }.let(::hash), timeline?.id, RecommendationScorer.VERSION, expiresAt = now + 86_400_000L)
+        val batch = RecommendationBatchEntity(UUID.randomUUID().toString(), "HOME", contextHash, profileVersion, readyTimeline.id, RecommendationScorer.VERSION, expiresAt = now + 86_400_000L)
         val records = ranked.mapIndexed { index, item ->
             BookRecommendationEntity(
                 id = UUID.randomUUID().toString(), batchId = batch.id, bookId = item.input.book.id, surface = "HOME",
