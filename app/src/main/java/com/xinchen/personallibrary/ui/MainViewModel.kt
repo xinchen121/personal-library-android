@@ -13,6 +13,7 @@ import com.xinchen.personallibrary.data.CitationRepository
 import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.RetrievalPolicy
+import com.xinchen.personallibrary.data.RecommendationRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
@@ -62,6 +63,7 @@ data class AgentStepTrace(val step: Int, val action: String, val reason: String,
 data class ProfileCard(val id: String, val statement: String, val layer: String, val status: String, val confidence: Float, val updatedAt: String)
 data class ProfileEvidenceCard(val source: String, val content: String, val date: String)
 data class ProfileDetailCard(val profile: ProfileCard, val evidence: List<ProfileEvidenceCard>)
+data class HomeRecommendation(val id: String, val book: Book, val fitType: String, val score: Float, val reasonNow: String, val matchedTopics: List<String>, val caveat: String)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val activityTimestamps: List<Long> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
@@ -76,6 +78,7 @@ data class MainUiState(
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
+    val homeRecommendations: List<HomeRecommendation> = emptyList(),
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -89,6 +92,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val citationRepository = CitationRepository(dao)
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val localToolExecutor = LocalToolExecutor(dao)
+    private val recommendationRepository = RecommendationRepository(dao)
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val embeddedModelInstaller = EmbeddedModelInstaller(application)
     private val apiKeyStore = ApiKeyStore(application)
@@ -122,6 +126,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
+        viewModelScope.launch {
+            recommendationRepository.homeRecommendations.collect { items ->
+                _uiState.update { state -> state.copy(homeRecommendations = items.take(3).map { item ->
+                    HomeRecommendation(item.id, item.book.let { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }, item.fitType, item.score, item.reasonNow, item.matchedTopics, item.caveat)
+                }) }
+            }
+        }
+        viewModelScope.launch {
+            combine(repository.books, profileRepository.claims, timelineRepository.periods) { books, _, _ -> books.isNotEmpty() }
+                .collect { hasBooks -> if (hasBooks) runCatching { recommendationRepository.refreshHome() } }
+        }
         viewModelScope.launch {
             profileRepository.claims.collect { claims ->
                 _uiState.update { state -> state.copy(profileClaims = claims.map { claim ->
@@ -180,6 +195,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { current -> if (current.selectedBook?.id == book.id) current.copy(highlights = highlights, reflections = reflections, isLoadingBook = false) else current }
         }
     }
+    fun selectRecommendedBook(book: Book) = selectBook(book)
+    fun refreshRecommendations() { viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } } }
     fun consumeMessage() { _uiState.update { it.copy(saveMessage = null) } }
 
     fun selectCitation(citationId: String) {

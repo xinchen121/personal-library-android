@@ -136,7 +136,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, viewModel::refreshRecommendations, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
@@ -163,13 +163,37 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-private fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, onRefreshRecommendations: () -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
     val highlights = books.sumOf { it.highlightCount }
     val reflections = books.sumOf { it.reflectionCount } + thoughts.size
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DashboardMetric("书架", "${books.size}", "本", SoftBlue, Modifier.weight(1f))
         DashboardMetric("划线", "$highlights", "条", SoftPurple, Modifier.weight(1f))
         DashboardMetric("想法", "$reflections", "条", SoftCoral, Modifier.weight(1f))
+    }
+    if (recommendations.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("此刻推荐", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("换一组", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRefreshRecommendations() })
+        }
+        recommendations.forEachIndexed { index, item ->
+            Card(
+                Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable { onOpenRecommendation(item) },
+                shape = RoundedCornerShape(21.dp),
+                colors = CardDefaults.cardColors(containerColor = if (index == 0) Ink else Color.White),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                    BookCover(item.book, Modifier.width(62.dp).height(88.dp))
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(if (item.fitType == "CONTINUE") "继续读" else if (item.fitType == "REFLECT") "重新思考" else "探索一下", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(item.book.title, color = if (index == 0) Color.White else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                        Text("为什么是现在", color = if (index == 0) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text(item.reasonNow, color = if (index == 0) Color.White else Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+                        if (item.matchedTopics.isNotEmpty()) Text(item.matchedTopics.joinToString(" · "), color = Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
     }
     if (books.isNotEmpty()) {
         SectionTitle("正在阅读 · 书封")
