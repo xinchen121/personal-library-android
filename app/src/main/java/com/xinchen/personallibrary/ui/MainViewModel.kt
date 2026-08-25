@@ -14,6 +14,7 @@ import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.RecommendationRepository
+import com.xinchen.personallibrary.data.BookRelationRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
@@ -64,6 +66,7 @@ data class ProfileCard(val id: String, val statement: String, val layer: String,
 data class ProfileEvidenceCard(val source: String, val content: String, val date: String)
 data class ProfileDetailCard(val profile: ProfileCard, val evidence: List<ProfileEvidenceCard>)
 data class HomeRecommendation(val id: String, val book: Book, val fitType: String, val score: Float, val reasonNow: String, val matchedTopics: List<String>, val caveat: String)
+data class RelatedBookCard(val book: Book, val relationType: String, val summary: String, val commonPoints: String, val conflictingPoints: String, val confidence: Float)
 data class MainUiState(
     val thoughts: List<Thought> = emptyList(), val books: List<Book> = emptyList(), val activityTimestamps: List<Long> = emptyList(), val selectedBook: Book? = null,
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
@@ -79,6 +82,7 @@ data class MainUiState(
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
+    val relatedBooks: List<RelatedBookCard> = emptyList(),
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -93,6 +97,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val localToolExecutor = LocalToolExecutor(dao)
     private val recommendationRepository = RecommendationRepository(dao)
+    private val bookRelationRepository = BookRelationRepository(dao)
+    private var bookRelationJob: Job? = null
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val embeddedModelInstaller = EmbeddedModelInstaller(application)
     private val apiKeyStore = ApiKeyStore(application)
@@ -188,8 +194,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importBook(uri: String, title: String) { viewModelScope.launch { repository.addLocalBook(uri, title); message("《$title》已加入本地书架") } }
     fun selectBook(book: Book) {
-        _uiState.update { it.copy(selectedBook = book, isLoadingBook = true, highlights = emptyList(), reflections = emptyList()) }
+        _uiState.update { it.copy(selectedBook = book, relatedBooks = emptyList(), isLoadingBook = true, highlights = emptyList(), reflections = emptyList()) }
+        bookRelationJob?.cancel()
+        bookRelationJob = viewModelScope.launch {
+            bookRelationRepository.observe(book.id).collect { relations ->
+                _uiState.update { state -> state.copy(relatedBooks = relations.map { item ->
+                    RelatedBookCard(item.book.let { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }, item.relationType, item.summary, item.commonPoints, item.conflictingPoints, item.confidence)
+                }) }
+            }
+        }
         viewModelScope.launch {
+            runCatching { bookRelationRepository.refresh(book.id) }
             val highlights = repository.getHighlights(book.id).map { Highlight(it.id, it.chapterTitle.ifBlank { "未分类章节" }, it.text, formatUnixDate(it.createdAt)) }
             val reflections = repository.getReflections(book.id).map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt)) }
             _uiState.update { current -> if (current.selectedBook?.id == book.id) current.copy(highlights = highlights, reflections = reflections, isLoadingBook = false) else current }

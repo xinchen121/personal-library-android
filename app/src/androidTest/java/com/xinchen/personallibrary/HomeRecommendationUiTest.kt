@@ -5,9 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.xinchen.personallibrary.ui.Book
 import com.xinchen.personallibrary.ui.HomeRecommendation
 import com.xinchen.personallibrary.ui.HomeScreen
+import com.xinchen.personallibrary.ui.ReaderScreen
+import com.xinchen.personallibrary.ui.RelatedBookCard
 import com.xinchen.personallibrary.ui.theme.XinchenTheme
 import org.junit.Rule
 import org.junit.Test
@@ -48,5 +51,29 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("为什么是现在", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithText("因为你最近持续关注关系与边界。", useUnmergedTree = true).assertCountEquals(3)
         composeRule.onAllNodesWithText("推荐书 4", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun readerShowsPersistentRelationViewWithEvidenceAndUncertainty() {
+        val source = Book("book:source", "亲密关系", "", author = "作者甲")
+        val related = RelatedBookCard(
+            book = Book("book:target", "自由论", "", author = "作者乙"),
+            relationType = "SHARED_TOPIC",
+            summary = "两本书都讨论关系中的自由与责任。",
+            commonPoints = "本书：关系需要边界。\n关联书：自由伴随责任。",
+            conflictingPoints = "本地证据尚不足以确认两本书存在观点冲突。",
+            confidence = .8f,
+        )
+        composeRule.setContent {
+            XinchenTheme {
+                ReaderScreen(source, emptyList(), emptyList(), listOf(related), false, {}, {})
+            }
+        }
+
+        composeRule.onNodeWithText("关联 1").performClick()
+        composeRule.onNodeWithText("自由论").assertIsDisplayed()
+        composeRule.onNodeWithText("关联观点").assertIsDisplayed()
+        composeRule.onNodeWithText("不同可能性").assertIsDisplayed()
+        composeRule.onNodeWithText("本地证据尚不足以确认两本书存在观点冲突。").assertIsDisplayed()
     }
 }

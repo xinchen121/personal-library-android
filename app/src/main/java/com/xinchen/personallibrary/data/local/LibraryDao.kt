@@ -57,11 +57,25 @@ interface LibraryDao {
     @Query("DELETE FROM book_recommendations WHERE surface = :surface")
     suspend fun clearRecommendations(surface: String)
 
+    @Query("DELETE FROM book_relations WHERE sourceBookId = :bookId")
+    suspend fun clearBookRelations(bookId: String)
+
+    @Query("DELETE FROM recommendation_evidence WHERE targetType = 'BOOK_RELATION' AND targetId LIKE :targetPrefix || '%'")
+    suspend fun clearBookRelationEvidence(targetPrefix: String)
+
     @Transaction
     suspend fun replaceRecommendations(batch: RecommendationBatchEntity, recommendations: List<BookRecommendationEntity>, evidence: List<RecommendationEvidenceEntity>) {
         clearRecommendations(batch.surface)
         upsertRecommendationBatch(batch)
         if (recommendations.isNotEmpty()) upsertBookRecommendations(recommendations)
+        if (evidence.isNotEmpty()) upsertRecommendationEvidence(evidence)
+    }
+
+    @Transaction
+    suspend fun replaceBookRelations(bookId: String, relations: List<BookRelationEntity>, evidence: List<RecommendationEvidenceEntity>) {
+        clearBookRelations(bookId)
+        clearBookRelationEvidence("$bookId|")
+        if (relations.isNotEmpty()) upsertBookRelations(relations)
         if (evidence.isNotEmpty()) upsertRecommendationEvidence(evidence)
     }
 

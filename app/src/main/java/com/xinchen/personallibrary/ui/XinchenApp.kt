@@ -138,7 +138,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
             composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, viewModel::refreshRecommendations, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
-            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.isLoadingBook) { navController.navigate("record") } }
+            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
@@ -339,41 +339,77 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
 }
 
 @Composable
-private fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, loading: Boolean, onWriteThought: () -> Unit) {
+internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, relatedBooks: List<RelatedBookCard>, loading: Boolean, onOpenRelated: (RelatedBookCard) -> Unit, onWriteThought: () -> Unit) {
     var tab by remember(book?.id) { mutableStateOf("划线") }
     Page(book?.title ?: "书籍详情", book?.author?.ifBlank { "微信读书" } ?: "微信读书", "已阅读 ${((book?.progress ?: 0f) * 100).toInt()}% · ${book?.highlightCount ?: 0} 条划线 · ${book?.reflectionCount ?: 0} 个想法") {
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf("划线" to highlights.size, "我的想法" to reflections.size).forEach { (name, count) ->
-                Text("$name $count", Modifier.weight(1f).clickable { tab = name }.background(if (tab == name) Ink else Color(0xFFEFE9DC), RoundedCornerShape(14.dp)).padding(vertical = 12.dp), color = if (tab == name) Color.White else Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        ReaderTabs(tab, highlights.size, reflections.size, relatedBooks.size) { tab = it }
         if (loading) {
             Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) }
-        } else if (tab == "划线") {
-            if (highlights.isEmpty()) EmptyBookContent("这本书暂时没有可展示的划线")
-            highlights.forEach { item ->
-                Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("“${item.text}”", color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp, modifier = Modifier.padding(vertical = 9.dp))
-                        Text(item.date, color = Muted, fontSize = 11.sp)
-                    }
-                }
-            }
         } else {
-            if (reflections.isEmpty()) EmptyBookContent("这本书暂时没有个人想法")
-            reflections.forEach { item ->
-                Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        item.highlightText?.takeIf { it.isNotBlank() }?.let { Text("原文：$it", color = Muted, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 9.dp)) }
-                        Text(item.content, color = Ink, fontSize = 16.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 9.dp))
-                        Text(item.date, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
+            when (tab) {
+                "划线" -> ReaderHighlights(highlights)
+                "我的想法" -> ReaderReflections(reflections)
+                else -> ReaderRelations(relatedBooks, onOpenRelated)
             }
         }
         Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 记录新的联想") }
+    }
+}
+
+@Composable private fun ReaderTabs(selected: String, highlights: Int, reflections: Int, relations: Int, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        listOf("划线" to highlights, "我的想法" to reflections, "关联" to relations).forEach { (name, count) ->
+            Text("$name $count", Modifier.weight(1f).clickable { onSelect(name) }.background(if (selected == name) Ink else Color(0xFFEFE9DC), RoundedCornerShape(14.dp)).padding(vertical = 12.dp), color = if (selected == name) Color.White else Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable private fun ReaderHighlights(items: List<Highlight>) {
+    if (items.isEmpty()) EmptyBookContent("这本书暂时没有可展示的划线")
+    items.forEach { item ->
+        Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("“${item.text}”", color = Ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp, modifier = Modifier.padding(vertical = 9.dp))
+                Text(item.date, color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable private fun ReaderReflections(items: List<Reflection>) {
+    if (items.isEmpty()) EmptyBookContent("这本书暂时没有个人想法")
+    items.forEach { item ->
+        Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(item.chapter, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                item.highlightText?.takeIf { it.isNotBlank() }?.let { Text("原文：$it", color = Muted, fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 9.dp)) }
+                Text(item.content, color = Ink, fontSize = 16.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 9.dp))
+                Text(item.date, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun ReaderRelations(items: List<RelatedBookCard>, onOpen: (RelatedBookCard) -> Unit) {
+    if (items.isEmpty()) EmptyBookContent("至少需要两本书，才能形成可浏览的关联")
+    items.forEach { item ->
+        Card(Modifier.fillMaxWidth().padding(top = 12.dp).clickable { onOpen(item) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BookCover(item.book, Modifier.width(48.dp).height(68.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(if (item.relationType == "SHARED_TOPIC") "共同主题" else "互补阅读", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(item.book.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Text(item.summary, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 12.dp))
+                Text("关联观点", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                Text(item.commonPoints, color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
+                Text("不同可能性", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                Text(item.conflictingPoints, color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
+            }
+        }
     }
 }
 
