@@ -25,5 +25,6 @@ class BookRelationEngineTest {
         assertTrue(result.first().commonPoints.contains("本书："))
         assertTrue(result.first().conflictingPoints.contains("证据尚不足"))
         assertFalse(result.any { it.target.book.id == source.book.id })
+        assertFalse(result.any { it.target.book.id == other.book.id })
     }
 }

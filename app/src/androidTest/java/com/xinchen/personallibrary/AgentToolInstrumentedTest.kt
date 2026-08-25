@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.xinchen.personallibrary.data.AgentPlanner
 import com.xinchen.personallibrary.data.LocalAnalysisIndexer
 import com.xinchen.personallibrary.data.LocalToolExecutor
+import com.xinchen.personallibrary.data.BookContextSearchRepository
+import com.xinchen.personallibrary.data.LocalEmbeddingRepository
 import com.xinchen.personallibrary.data.RecommendationRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.BookEntity
@@ -43,7 +45,7 @@ class AgentToolInstrumentedTest {
         ))
         dao.upsertHighlights(listOf(
             HighlightEntity("h1", "book:1", 1, "承诺", "承诺是关系得以延续的重要部分。", null, 0, 1_700_000_000),
-            HighlightEntity("h2", "book:1", 2, "理解", "关系需要理解与边界。", null, 0, 1_700_000_001),
+            HighlightEntity("h2", "book:1", 2, "理解", "关系需要理解、边界与责任。", null, 0, 1_700_000_001),
             HighlightEntity("h3", "book:2", 1, "自由", "自由也意味着承担责任。", null, 0, 1_700_000_002),
         ))
         dao.upsertReflections(listOf(ReflectionEntity("r1", "book:1", 1, "承诺", "我更重视关系中的真诚承诺。", null, null, 1_700_000_003)))
@@ -115,7 +117,35 @@ class AgentToolInstrumentedTest {
         val comparison = executor.execute(com.xinchen.personallibrary.data.ToolCall("compare_books", mapOf("query" to "这本书和《自由论》有什么冲突", "currentBookId" to "book:1")))
         assertTrue(comparison.content.contains("《亲密关系》与《自由论》"))
         assertTrue(comparison.content.contains("不同可能性"))
+        assertTrue(comparison.content.contains("证据位置："))
+        assertTrue(comparison.content.contains("《自由论》 · 自由"))
         assertTrue(comparison.evidence.isNotEmpty())
+
+        val implicitRelated = executor.execute(com.xinchen.personallibrary.data.ToolCall("compare_books", mapOf("query" to "这本书和关联书有什么不同", "currentBookId" to "book:1")))
+        assertTrue(implicitRelated.content.contains("《亲密关系》与《自由论》"))
+        assertTrue(implicitRelated.evidence.all { it.bookId in setOf("book:1", "book:2") })
+    }
+
+    @Test
+    fun bookScopedRagIncludesPositionsAndExcludesUnrelatedBook() = runBlocking {
+        dao.upsertBooks(listOf(BookEntity("book:3", "weread", "饮食指南", "测试作者")))
+        dao.upsertHighlights(listOf(HighlightEntity("h4", "book:3", 1, "早餐", "早餐需要均衡营养。", null, 0, 1_700_000_004)))
+        LocalAnalysisIndexer(dao).rebuild()
+
+        val result = BookContextSearchRepository(dao, LocalEmbeddingRepository(dao)).search("", "", "这本书与《自由论》关于责任有什么不同", "book:1")
+
+        assertTrue(result.content.contains("位置：《亲密关系》"))
+        assertTrue(result.content.contains("位置：《自由论》"))
+        assertFalse(result.content.contains("饮食指南"))
+        assertTrue(result.evidence.all { it.bookId in setOf("book:1", "book:2") })
+        assertTrue(result.evidence.all { it.chapterTitle.isNotBlank() })
+    }
+
+    @Test
+    fun currentBookStatsResolveTrustedPageContext() = runBlocking {
+        val result = executor.execute(com.xinchen.personallibrary.data.ToolCall("get_book_stats", mapOf("query" to "这本书有多少条划线", "currentBookId" to "book:1")))
+        assertTrue(result.content.contains("《亲密关系》"))
+        assertTrue(result.content.contains("2 条划线"))
     }
 
     @Test

@@ -60,4 +60,14 @@ class AgentPlannerTest {
     @Test fun generalKnowledgeStillFallsThroughToModelPath() = assertNull(
         AgentPlanner.plan("牛顿第二定律是什么"),
     )
+
+    @Test fun currentBookStatisticsUseTheSingleBookTool() = assertEquals(
+        "get_book_stats",
+        AgentPlanner.plan("这本书有多少条划线")!!.calls.single().toolId,
+    )
+
+    @Test fun currentBookComparisonUsesTheComparisonTool() = assertEquals(
+        "compare_books",
+        AgentPlanner.plan("这本书和《自由论》有什么冲突")!!.calls.single().toolId,
+    )
 }

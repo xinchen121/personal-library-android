@@ -19,6 +19,16 @@ data class AgentObservation(
     val evidence: List<ToolEvidence> = emptyList(),
 )
 
+data class AgentRelatedBookContext(val id: String, val title: String, val relationType: String)
+data class AgentBookContext(
+    val id: String,
+    val title: String,
+    val author: String,
+    val category: String,
+    val intro: String,
+    val relatedBooks: List<AgentRelatedBookContext>,
+)
+
 class AgentRepository(private val gateway: AiGateway) {
     suspend fun nextStep(
         workerUrl: String,
@@ -26,8 +36,7 @@ class AgentRepository(private val gateway: AiGateway) {
         modelProvider: String,
         query: String,
         observations: List<AgentObservation>,
-        currentBookId: String? = null,
-        currentBookTitle: String? = null,
+        bookContext: AgentBookContext? = null,
     ): AgentDecision {
         val payload = JSONObject()
             .put("modelProvider", modelProvider)
@@ -38,8 +47,16 @@ class AgentRepository(private val gateway: AiGateway) {
             }))
             .put("observations", observationsJson(observations))
             .put("pageContext", JSONObject().apply {
-                currentBookId?.let { put("currentBookId", it) }
-                currentBookTitle?.let { put("currentBookTitle", it) }
+                bookContext?.let { book ->
+                    put("currentBookId", book.id)
+                    put("currentBookTitle", book.title)
+                    put("author", book.author)
+                    put("category", book.category)
+                    put("intro", book.intro.take(1_200))
+                    put("relatedBooks", JSONArray(book.relatedBooks.take(3).map { related ->
+                        JSONObject().put("id", related.id).put("title", related.title).put("relationType", related.relationType)
+                    }))
+                }
             })
         val response = postJson(workerUrl.trimEnd('/') + "/v1/agent/step", authorization, payload)
         val action = runCatching { AgentAction.valueOf(response.optString("action")) }.getOrDefault(AgentAction.USE_PERSONAL_RAG)
@@ -75,7 +92,9 @@ class AgentRepository(private val gateway: AiGateway) {
         JSONObject().put("toolId", observation.toolId).put("content", observation.content.take(5000))
             .put("evidence", JSONArray(observation.evidence.take(16).map { item ->
                 JSONObject().put("evidenceId", "EVIDENCE:${item.ownerId}").put("bookTitle", item.bookTitle)
-                    .put("chapterTitle", item.chapterTitle).put("content", item.content)
+                    .put("bookId", item.bookId).put("chapterTitle", item.chapterTitle)
+                    .put("position", listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "))
+                    .put("scope", item.scope).put("content", item.content)
             }))
     })
 

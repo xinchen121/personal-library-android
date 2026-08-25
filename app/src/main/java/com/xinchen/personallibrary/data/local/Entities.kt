@@ -339,6 +339,7 @@ data class EmbeddedSearchItem(
     val ownerType: String,
     val ownerId: String,
     val content: String,
+    val bookId: String,
     val bookTitle: String,
     val chapterTitle: String,
     val layer: String,

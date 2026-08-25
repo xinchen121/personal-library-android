@@ -17,6 +17,7 @@ import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.RecommendationRepository
 import com.xinchen.personallibrary.data.RecommendationExplanationRepository
 import com.xinchen.personallibrary.data.BookRelationRepository
+import com.xinchen.personallibrary.data.BookContextSearchRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
@@ -26,6 +27,8 @@ import com.xinchen.personallibrary.data.AgentPlanner
 import com.xinchen.personallibrary.data.AgentAction
 import com.xinchen.personallibrary.data.AgentObservation
 import com.xinchen.personallibrary.data.AgentRepository
+import com.xinchen.personallibrary.data.AgentBookContext
+import com.xinchen.personallibrary.data.AgentRelatedBookContext
 import com.xinchen.personallibrary.data.LocalToolExecutor
 import com.xinchen.personallibrary.data.ToolExecutionResult
 import com.xinchen.personallibrary.data.ToolEvidence
@@ -102,7 +105,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val agentRepository = AgentRepository(AiGateway.create())
     private val citationRepository = CitationRepository(dao)
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
-    private val localToolExecutor = LocalToolExecutor(dao)
+    private val bookContextSearchRepository = BookContextSearchRepository(dao, localEmbeddingRepository)
+    private val localToolExecutor = LocalToolExecutor(dao, ::executeScopedBookSearch)
     private val recommendationRepository = RecommendationRepository(dao)
     private val recommendationExplanationRepository = RecommendationExplanationRepository(dao, AiGateway.create())
     private val bookRelationRepository = BookRelationRepository(dao)
@@ -393,6 +397,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun workerAuthorization(): String? = apiKeyStore.getAiWorkerToken()?.let { "Bearer $it" }
 
+    private fun currentAgentBookContext(): AgentBookContext? {
+        val state = _uiState.value
+        val book = state.aiContextBook ?: return null
+        return AgentBookContext(
+            book.id,
+            book.title,
+            book.author,
+            book.category,
+            book.intro,
+            state.relatedBooks.map { related -> AgentRelatedBookContext(related.book.id, related.book.title, related.relationType) },
+        )
+    }
+
+    private suspend fun executeScopedBookSearch(call: com.xinchen.personallibrary.data.ToolCall): ToolExecutionResult {
+        val currentBookId = call.arguments["currentBookId"].orEmpty()
+        if (currentBookId.isBlank()) return ToolExecutionResult(call.toolId, "请先从书籍详情页进入 AI，再围绕当前书籍提问。")
+        return bookContextSearchRepository.search(
+            embeddingSettings.getModelPath(),
+            embeddingSettings.getTokenizerPath(),
+            call.arguments["query"].orEmpty(),
+            currentBookId,
+        )
+    }
+
+    private fun executeScopedBookSearchDirect(query: String) {
+        val book = _uiState.value.aiContextBook ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAnswering = true, activeToolName = "书籍作用域检索", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, toolTrace = emptyList(), agentTrace = emptyList()) }
+            runCatching { executeScopedBookSearch(com.xinchen.personallibrary.data.ToolCall("search_book_context", mapOf("query" to query, "currentBookId" to book.id, "currentBookTitle" to book.title))) }
+                .onSuccess { result ->
+                    persistToolResponse(query, result.content, result.evidence)
+                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = result.content, answerMode = "TOOL_RESULT", toolTrace = listOf(ToolTrace(result.toolId, "书籍作用域检索", "当前书籍页面的本地限定检索", result.content.lineSequence().firstOrNull().orEmpty().take(120), 0, true))) }
+                }
+                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "书籍作用域检索失败") } }
+        }
+    }
+
     fun generateEmbeddings(showResult: Boolean = false) {
         val modelPath = embeddingSettings.getModelPath()
         val tokenizerPath = embeddingSettings.getTokenizerPath()
@@ -550,7 +591,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun executeDynamicAgent(query: String) {
         val workerUrl = embeddingSettings.getWorkerUrl()
         if (workerUrl.isBlank()) {
-            executePersonalRag(query)
+            if (_uiState.value.aiContextBook != null) executeScopedBookSearchDirect(query) else executePersonalRag(query)
             return
         }
         viewModelScope.launch {
@@ -563,7 +604,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repeat(3) { index ->
                     _uiState.update { it.copy(activeToolName = "正在规划第 ${index + 1} 步") }
                     val contextBook = _uiState.value.aiContextBook
-                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations, contextBook?.id, contextBook?.title)
+                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations, currentAgentBookContext())
                     agentTraces += AgentStepTrace(index + 1, decision.action.name, decision.reason, decision.toolId.ifBlank { null })
                     _uiState.update { it.copy(agentTrace = agentTraces.toList()) }
                     when (decision.action) {
@@ -586,13 +627,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val result = localToolExecutor.execute(com.xinchen.personallibrary.data.ToolCall(definition.id, callArguments))
                             val duration = (System.nanoTime() - started) / 1_000_000
                             observations += AgentObservation(result.toolId, result.content, result.evidence)
-                            toolTraces += ToolTrace(result.toolId, definition.name, decision.reason, result.content.lineSequence().firstOrNull().orEmpty().take(120), duration, true)
+                            val resultSummary = if (result.toolId in setOf("search_book_context", "compare_books", "get_book_relations")) result.content.take(1_200) else result.content.lineSequence().firstOrNull().orEmpty().take(120)
+                            toolTraces += ToolTrace(result.toolId, definition.name, decision.reason, resultSummary, duration, true)
                             _uiState.update { it.copy(toolTrace = toolTraces.toList()) }
                         }
                         AgentAction.USE_PERSONAL_RAG -> {
-                            _uiState.update { it.copy(agentTrace = agentTraces.toList(), toolTrace = toolTraces.toList()) }
-                            executePersonalRag(query)
-                            return@launch
+                            if (contextBook == null) {
+                                _uiState.update { it.copy(agentTrace = agentTraces.toList(), toolTrace = toolTraces.toList()) }
+                                executePersonalRag(query)
+                                return@launch
+                            }
+                            val signature = "search_book_context:$query:${contextBook.id}"
+                            if (!executedCalls.add(signature)) {
+                                val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                                finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
+                                return@launch
+                            }
+                            _uiState.update { it.copy(activeToolName = "书籍作用域检索") }
+                            val started = System.nanoTime()
+                            val result = executeScopedBookSearch(com.xinchen.personallibrary.data.ToolCall("search_book_context", mapOf("query" to query, "currentBookId" to contextBook.id, "currentBookTitle" to contextBook.title)))
+                            val duration = (System.nanoTime() - started) / 1_000_000
+                            observations += AgentObservation(result.toolId, result.content, result.evidence)
+                            toolTraces += ToolTrace(result.toolId, "书籍作用域检索", decision.reason, result.content.take(1_200), duration, true)
+                            _uiState.update { it.copy(toolTrace = toolTraces.toList()) }
                         }
                         AgentAction.ANSWER_GENERAL -> {
                             _uiState.update { it.copy(activeToolName = "正在生成通用回答") }
@@ -646,7 +703,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val traces = mutableListOf<ToolTrace>()
             val results = mutableListOf<ToolExecutionResult>()
             runCatching {
-                plan.calls.take(3).forEach { call ->
+                plan.calls.take(3).forEach { originalCall ->
+                    val contextBook = _uiState.value.aiContextBook
+                    val call = originalCall.copy(arguments = originalCall.arguments.toMutableMap().apply {
+                        contextBook?.let { put("currentBookId", it.id); put("currentBookTitle", it.title) }
+                    })
                     val started = System.nanoTime()
                     val result = executeAgentTool(call)
                     val duration = (System.nanoTime() - started) / 1_000_000

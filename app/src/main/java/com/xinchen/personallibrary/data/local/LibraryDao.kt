@@ -371,20 +371,20 @@ interface LibraryDao {
     suspend fun getTargetsNeedingEmbedding(model: String, limit: Int): List<EmbeddingTarget>
 
     @Query("""
-        SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content,
+        SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content, e.bookId AS bookId,
                e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle,
                CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' ELSE 'EVIDENCE' END AS layer,
                'CONFIRMED' AS status, v.vector AS vector
         FROM evidence_chunks e
         JOIN embedding_records v ON v.ownerType = 'EVIDENCE' AND v.ownerId = CAST(e.id AS TEXT) AND v.modelName = :model AND v.contentHash = e.contentHash
         UNION ALL
-        SELECT 'COGNITIVE' AS ownerType, c.id AS ownerId, c.content AS content,
+        SELECT 'COGNITIVE' AS ownerType, c.id AS ownerId, c.content AS content, '' AS bookId,
                '' AS bookTitle, '' AS chapterTitle, c.layer AS layer, c.status AS status, v.vector AS vector
         FROM cognitive_records c
         JOIN embedding_records v ON v.ownerType = 'COGNITIVE' AND v.ownerId = c.id AND v.modelName = :model AND v.contentHash = c.contentHash
         WHERE c.deletedAt IS NULL AND c.status != 'REJECTED'
         UNION ALL
-        SELECT 'PROFILE' AS ownerType, p.id AS ownerId, p.statement AS content,
+        SELECT 'PROFILE' AS ownerType, p.id AS ownerId, p.statement AS content, '' AS bookId,
                '' AS bookTitle, '' AS chapterTitle, 'PROFILE' AS layer, p.status AS status, v.vector AS vector
         FROM profile_claims p
         JOIN embedding_records v ON v.ownerType = 'PROFILE' AND v.ownerId = p.id AND v.modelName = :model AND v.contentHash = p.contentHash

@@ -22,6 +22,7 @@ data class LayeredSemanticHit(
     val layer: String,
     val status: String,
     val score: Float,
+    val bookId: String = "",
 )
 
 class LocalEmbeddingRepository(private val dao: LibraryDao) : Closeable {
@@ -57,7 +58,7 @@ class LocalEmbeddingRepository(private val dao: LibraryDao) : Closeable {
             .mapNotNull { item -> runCatching {
                 val semanticScore = VectorCodec.cosineSimilarity(queryVector, VectorCodec.decode(item.vector))
                 val searchableText = listOf(item.bookTitle, item.chapterTitle, item.content).filter(String::isNotBlank).joinToString("\n")
-                LayeredSemanticHit(item.ownerType, item.ownerId, item.content, item.bookTitle, item.chapterTitle, item.layer, item.status, HybridSearchScoring.combine(query, searchableText, semanticScore))
+                LayeredSemanticHit(item.ownerType, item.ownerId, item.content, item.bookTitle, item.chapterTitle, item.layer, item.status, HybridSearchScoring.combine(query, searchableText, semanticScore), item.bookId)
             }.getOrNull() }
             .sortedByDescending(LayeredSemanticHit::score)
             .take(limit)

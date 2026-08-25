@@ -18,13 +18,14 @@ object BookRelationEngine {
 
     fun relate(source: BookRelationInput, candidates: List<BookRelationInput>, limit: Int = 3): List<ScoredBookRelation> {
         val sourceTopics = topics.filter { source.searchableText().contains(it, ignoreCase = true) }
-        return candidates.asSequence().filter { it.book.id != source.book.id }.map { target ->
+        return candidates.asSequence().filter { it.book.id != source.book.id }.mapNotNull { target ->
             val targetText = target.searchableText()
             val shared = sourceTopics.filter { targetText.contains(it, ignoreCase = true) }.distinct().take(3)
-            val type = if (shared.isNotEmpty()) "SHARED_TOPIC" else "COMPLEMENTARY"
+            if (shared.isEmpty()) return@mapNotNull null
+            val type = "SHARED_TOPIC"
             val selectedEvidence = (source.evidence.take(1) + target.evidence.take(1)).distinctBy(EvidenceChunkEntity::id)
             val confidence = (.36f + shared.size * .16f + selectedEvidence.size * .07f).coerceAtMost(.92f)
-            val summary = if (shared.isNotEmpty()) "《${target.book.title}》与本书共同讨论“${shared.joinToString("、")}”，适合对照阅读。" else "《${target.book.title}》提供了不同的观察角度，可作为本书的补充阅读。"
+            val summary = "《${target.book.title}》与本书共同讨论“${shared.joinToString("、")}”，适合对照阅读。"
             val common = when {
                 selectedEvidence.size >= 2 -> "本书：${selectedEvidence[0].content.take(72)}\n关联书：${selectedEvidence[1].content.take(72)}"
                 shared.isNotEmpty() -> "共同主题：${shared.joinToString("、")}"
