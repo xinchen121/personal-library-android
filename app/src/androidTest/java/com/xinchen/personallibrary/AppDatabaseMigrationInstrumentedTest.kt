@@ -45,4 +45,25 @@ class AppDatabaseMigrationInstrumentedTest {
             }
         }
     }
+
+    @Test
+    fun migration11To12PreservesTimelineAndAddsNarratives() {
+        val timelineDatabase = "migration-11-12-test"
+        helper.createDatabase(timelineDatabase, 11).apply {
+            execSQL(
+                "INSERT INTO timeline_periods (id, startAt, endAt, title, dominantState, summary, confidence, topics, generatedAt) VALUES ('period:1', 1, 2, '整理边界', '更重视边界', '开始重新理解关系中的责任。', 0.8, '关系', 3)",
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(timelineDatabase, 12, true, AppDatabase.MIGRATION_11_12).use { db ->
+            db.query("SELECT title, summary, userNarrative, changeFromPrevious FROM timeline_periods WHERE id = 'period:1'").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("整理边界", cursor.getString(0))
+                assertEquals("开始重新理解关系中的责任。", cursor.getString(1))
+                assertEquals("", cursor.getString(2))
+                assertEquals("", cursor.getString(3))
+            }
+        }
+    }
 }

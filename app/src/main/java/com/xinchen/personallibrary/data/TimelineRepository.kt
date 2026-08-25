@@ -41,6 +41,8 @@ data class TimelinePeriod(
     val confidence: Float,
     val topics: Set<String>,
     val findings: List<TimelineFinding>,
+    val userNarrative: String = "",
+    val changeFromPrevious: String = "",
 )
 
 class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
@@ -71,6 +73,8 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
                         },
                     )
                 },
+                userNarrative = period.userNarrative,
+                changeFromPrevious = period.changeFromPrevious,
             )
         }
     }
@@ -114,7 +118,18 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
             if (title.isBlank() || dominantState.isBlank() || summary.isBlank()) continue
             val periodId = hash("$start|$end|$title")
             val topics = strings(item.optJSONArray("topics")).joinToString("|")
-            periods += TimelinePeriodEntity(periodId, start, end, title, dominantState, summary, item.optDouble("confidence", 0.5).toFloat(), topics)
+            periods += TimelinePeriodEntity(
+                id = periodId,
+                startAt = start,
+                endAt = end,
+                title = title,
+                dominantState = dominantState,
+                summary = summary,
+                confidence = item.optDouble("confidence", 0.5).toFloat(),
+                topics = topics,
+                userNarrative = cleanNarrative(item.optString("userNarrative")).ifBlank { summary },
+                changeFromPrevious = cleanNarrative(item.optString("changeFromPrevious")),
+            )
             val findingItems = item.optJSONArray("findings") ?: JSONArray()
             for (findingIndex in 0 until findingItems.length()) {
                 val finding = findingItems.optJSONObject(findingIndex) ?: continue
@@ -151,6 +166,11 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
     private fun strings(items: JSONArray?): List<String> = if (items == null) emptyList() else (0 until items.length()).mapNotNull { items.optString(it).takeIf(String::isNotBlank) }
     private fun parseDate(value: String): Long? = runCatching { LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toEpochSecond() }.getOrNull()
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun cleanNarrative(value: String): String = value
+        .replace(Regex("(?i)\\b(?:FACT|OPINION|INFERENCE|EVIDENCE)\\s*[:：]?"), "")
+        .replace(Regex("(?:事实层|观点层|推理层|证据层)\\s*[:：]?"), "")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
 }
 
 private fun normalizeSeconds(value: Long): Long = if (value > 10_000_000_000L) value / 1000 else value

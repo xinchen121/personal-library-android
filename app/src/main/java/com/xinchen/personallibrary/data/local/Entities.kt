@@ -237,6 +237,8 @@ data class TimelinePeriodEntity(
     val confidence: Float,
     val topics: String,
     val generatedAt: Long = System.currentTimeMillis(),
+    val userNarrative: String = "",
+    val changeFromPrevious: String = "",
 )
 
 @Entity(tableName = "timeline_findings", indices = [Index("periodId"), Index("layer"), Index("topic")])

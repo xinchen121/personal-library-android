@@ -13,6 +13,11 @@ import com.xinchen.personallibrary.ui.Highlight
 import com.xinchen.personallibrary.ui.HighlightArchiveScreen
 import com.xinchen.personallibrary.ui.ReaderScreen
 import com.xinchen.personallibrary.ui.RelatedBookCard
+import com.xinchen.personallibrary.ui.TimelineOverview
+import com.xinchen.personallibrary.ui.TopicTimelineAnalysis
+import com.xinchen.personallibrary.data.TimelineEvidence
+import com.xinchen.personallibrary.data.TimelineFinding
+import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.ui.theme.XinchenTheme
 import org.junit.Rule
 import org.junit.Test
@@ -194,4 +199,47 @@ class HomeRecommendationUiTest {
         assertTrue(actionTop > tabTop)
         assertTrue(actionTop < contentTop)
     }
+
+    @Test
+    fun timelineOverviewExplainsWhyWithoutExposingInternalLayers() {
+        val period = timelinePeriod()
+        composeRule.setContent { XinchenTheme { TimelineOverview(listOf(period), false, {}) } }
+
+        composeRule.onNodeWithText("你开始把注意力从寻找标准答案，转向建立自己的关系边界。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("事实层", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onNodeWithText("为什么会这样？  ↓").performClick()
+        composeRule.onNodeWithText("为什么这样判断").fetchSemanticsNode()
+        composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
+        composeRule.onNodeWithText("这是结合现有记录得到的一种谨慎解释，不是对你的定论。").fetchSemanticsNode()
+    }
+
+    @Test
+    fun topicTimelineLeadsWithChangeStoryAndExpandsReasons() {
+        val first = timelinePeriod(id = "period:1", title = "寻找答案", narrative = "你在反复比较不同关系观点。")
+        val last = timelinePeriod(id = "period:2", title = "建立边界", start = "2026-03-01", end = "2026-04-01", narrative = "你开始形成自己的判断。", change = "你不再只寻找标准答案，开始明确自己的边界。")
+        composeRule.setContent { XinchenTheme { TopicTimelineAnalysis(setOf("关系"), listOf(first, last)) } }
+
+        composeRule.onNodeWithText("从“寻找答案”走到“建立边界”").assertIsDisplayed()
+        composeRule.onNodeWithText("你不再只寻找标准答案，开始明确自己的边界。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("查看这段变化的原因  ↓")[0].performClick()
+        composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
+        composeRule.onAllNodesWithText("AI 推理层", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    private fun timelinePeriod(
+        id: String = "period:current",
+        title: String = "建立边界",
+        start: String = "2026-01-01",
+        end: String = "2026-02-01",
+        narrative: String = "你开始把注意力从寻找标准答案，转向建立自己的关系边界。",
+        change: String = "这是当前记录中能够辨认出的起点。",
+    ) = TimelinePeriod(
+        id, start, end, title, "更重视自己的判断", "逐渐形成边界意识。", .8f, setOf("关系"),
+        listOf(
+            TimelineFinding("finding:1", "关系", "OPINION", "你明确写下，关系中的承诺不应取消个人边界。", "CONFIRMED", .9f, listOf(TimelineEvidence(1, "关系中的承诺不应取消个人边界。", "《亲密关系》 · 边界", "2026-01-10"))),
+            TimelineFinding("finding:2", "关系", "INFERENCE", "你可能正在建立更清晰的边界。", "PENDING", .6f, emptyList()),
+        ),
+        narrative,
+        change,
+    )
 }
