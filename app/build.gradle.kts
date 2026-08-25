@@ -41,12 +41,22 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Keep the developer build on the historical application id so Android Studio
+            // continues to use the user's existing local library data.
+        }
+        create("sandboxDebug") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".testsandbox"
+            matchingFallbacks += listOf("debug")
+        }
         release {
             optimization {
                 enable = false
             }
         }
     }
+    testBuildType = "sandboxDebug"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -90,4 +100,6 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    add("sandboxDebugImplementation", libs.androidx.compose.ui.test.manifest)
+    add("sandboxDebugImplementation", libs.androidx.compose.ui.tooling)
 }
