@@ -224,6 +224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.addThought(content.trim(), source.ifBlank { "随想" }, mood)
             message("已保存到本地数据库")
+            if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = true, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer && !_uiState.value.isEmbedding) generateEmbeddings()
         }
     }
@@ -703,6 +704,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val evidence = observations.flatMap(AgentObservation::evidence).distinctBy(ToolEvidence::ownerId)
         persistStructuredAgentResponse(query, answer, evidence)
         _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty.takeIf(String::isNotBlank), answerMode = answer.responseMode, aiError = null, toolTrace = tools, agentTrace = steps) }
+        if (observations.isNotEmpty() && embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = true, notify = false)
     }
 
     private fun executeToolPlan(query: String) {
@@ -850,7 +852,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { summary ->
                     _uiState.update { it.copy(aiAnswer = null, aiError = null, retrievalTrace = emptyList(), toolTrace = emptyList(), saveMessage = if (summary == null) "当前没有需要沉淀的对话" else "本轮对话已沉淀到知识库") }
                     if (summary != null) {
-                        profileRepository.updateProfile(embeddingSettings.getWorkerUrl(), workerAuthorization(), selectedModelId())
+                        val workerUrl = embeddingSettings.getWorkerUrl()
+                        if (workerUrl.isNotBlank()) {
+                            runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
+                                .onFailure { error -> Log.e("XinchenProfile", "Profile refresh after conversation failed", error) }
+                            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId()) }
+                                .onFailure { error -> Log.e("XinchenTimeline", "Timeline refresh after conversation failed", error) }
+                        }
                         generateEmbeddings()
                     }
                 }

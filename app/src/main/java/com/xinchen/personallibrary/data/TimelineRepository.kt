@@ -8,7 +8,7 @@ import com.xinchen.personallibrary.data.remote.AiGateway
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
@@ -45,7 +45,11 @@ data class TimelinePeriod(
     val changeFromPrevious: String = "",
 )
 
-class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
+class TimelineRepository(
+    private val dao: LibraryDao,
+    private val gateway: AiGateway,
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+) {
     companion object { private const val MAX_EVIDENCE = 72 }
 
     val periods: Flow<List<TimelinePeriod>> = combine(
@@ -58,8 +62,8 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
         periods.map { period ->
             TimelinePeriod(
                 id = period.id,
-                startDate = date(period.startAt),
-                endDate = date(period.endAt),
+                startDate = date(period.startAt, zoneId),
+                endDate = date(period.endAt, zoneId),
                 title = period.title,
                 dominantState = period.dominantState,
                 summary = period.summary,
@@ -69,7 +73,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
                     TimelineFinding(
                         finding.id, finding.topic, finding.layer, finding.content, finding.status, finding.confidence,
                         evidenceByFinding[finding.id].orEmpty().map { item ->
-                            TimelineEvidence(item.evidenceChunkId, item.content, listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "), date(normalizeSeconds(item.createdAt)))
+                            TimelineEvidence(item.evidenceChunkId, item.content, listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "), date(normalizeSeconds(item.createdAt), zoneId))
                         },
                     )
                 },
@@ -81,28 +85,37 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
 
     suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): Int {
         if (workerUrl.isBlank() || (!force && dao.getTimelinePeriodCount() > 0)) return 0
-        val excludedSources = setOf("tool_doc", "assistant_message", "conversation_summary")
-        val allEvidence = dao.getAllEvidenceChunks().filter { it.createdAt > 0 && it.sourceType !in excludedSources }.sortedBy { normalizeSeconds(it.createdAt) }
-        if (allEvidence.isEmpty()) return 0
-        val personal = allEvidence.filter { it.sourceType != "highlight" }
-        val selected = sampleEvenly(if (personal.size >= 24) personal else allEvidence, MAX_EVIDENCE)
+        val selected = TimelineEvidencePolicy.select(dao.getAllEvidenceChunks(), MAX_EVIDENCE, zoneId)
+        if (selected.isEmpty()) return 0
         val validEvidenceIds = selected.mapTo(hashSetOf()) { it.id }
         val payload = JSONObject()
             .put("modelProvider", modelProvider)
+            .put("analysisMeta", JSONObject()
+                .put("asOfDate", LocalDate.now(zoneId).toString())
+                .put("timezone", zoneId.id)
+                .put("promptVersion", "timeline-v1-grounded-2"))
             .put("evidence", JSONArray(selected.map { item ->
+                val descriptor = TimelineEvidencePolicy.describe(item, zoneId)
                 JSONObject()
-                    .put("evidenceId", item.id.toString())
-                    .put("date", date(normalizeSeconds(item.createdAt)))
-                    .put("sourceType", item.sourceType)
-                    .put("source", listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · "))
-                    .put("content", item.content)
+                    .put("evidenceId", descriptor.evidenceId)
+                    .put("date", descriptor.date)
+                    .put("yearMonth", descriptor.yearMonth)
+                    .put("sourceType", descriptor.sourceType)
+                    .put("authorType", descriptor.authorType)
+                    .put("semanticType", descriptor.semanticType)
+                    .put("sourceId", descriptor.sourceId)
+                    .put("bookId", descriptor.bookId)
+                    .put("bookTitle", descriptor.bookTitle)
+                    .put("chapterTitle", descriptor.chapterTitle)
+                    .put("mood", descriptor.mood)
+                    .put("content", descriptor.content)
             }))
-            .put("profileClaims", JSONArray(dao.getActiveProfileClaims().take(80).map { item ->
-                JSONObject().put("id", item.id).put("layer", item.layer).put("statement", item.statement).put("confidence", item.confidence)
+            .put("profileClaims", JSONArray(dao.getActiveProfileClaims()
+                .filter { it.layer != "NARRATIVE" && it.status == "CONFIRMED" }
+                .take(80).map { item ->
+                JSONObject().put("id", item.id).put("layer", item.layer).put("status", item.status).put("statement", item.statement).put("confidence", item.confidence)
             }))
-            .put("recentMessages", JSONArray(dao.getRecentConversationMessages(12).reversed().map { item ->
-                JSONObject().put("role", item.role.lowercase()).put("date", date(normalizeSeconds(item.createdAt))).put("content", item.content)
-            }))
+            .put("recentMessages", JSONArray())
         val response = postJson(workerUrl.trimEnd('/') + "/v1/timeline/generate", authorization, payload)
         val periodItems = response.optJSONArray("periods") ?: JSONArray()
         val periods = mutableListOf<TimelinePeriodEntity>()
@@ -117,7 +130,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
             val summary = item.optString("summary").trim()
             if (title.isBlank() || dominantState.isBlank() || summary.isBlank()) continue
             val periodId = hash("$start|$end|$title")
-            val topics = strings(item.optJSONArray("topics")).joinToString("|")
+            val topics = strings(item.optJSONArray("topics")).filter { it in allowedTopics }.joinToString("|")
             periods += TimelinePeriodEntity(
                 id = periodId,
                 startAt = start,
@@ -125,7 +138,7 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
                 title = title,
                 dominantState = dominantState,
                 summary = summary,
-                confidence = item.optDouble("confidence", 0.5).toFloat(),
+                confidence = item.optDouble("confidence", 0.5).coerceIn(0.0, 1.0).toFloat(),
                 topics = topics,
                 userNarrative = cleanNarrative(item.optString("userNarrative")).ifBlank { summary },
                 changeFromPrevious = cleanNarrative(item.optString("changeFromPrevious")),
@@ -137,17 +150,24 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
                 val layer = finding.optString("layer").uppercase()
                 if (content.isBlank() || layer !in setOf("FACT", "OPINION", "INFERENCE")) continue
                 val findingId = hash("$periodId|$layer|$content")
+                val evidenceIds = strings(finding.optJSONArray("evidenceIds"))
+                    .mapNotNull(String::toLongOrNull)
+                    .filter { it in validEvidenceIds }
+                    .distinct()
+                if (evidenceIds.isEmpty()) continue
                 findings += TimelineFindingEntity(
                     findingId, periodId, finding.optString("topic", "其他"), layer, content,
                     if (layer == "INFERENCE") "PENDING" else "CONFIRMED",
-                    finding.optDouble("confidence", 0.5).toFloat(),
+                    finding.optDouble("confidence", 0.5).coerceIn(0.0, 1.0).toFloat(),
                 )
-                strings(finding.optJSONArray("evidenceIds")).mapNotNull(String::toLongOrNull).filter { it in validEvidenceIds }.forEach { links += TimelineEvidenceEntity(findingId, it) }
+                evidenceIds.forEach { links += TimelineEvidenceEntity(findingId, it) }
             }
         }
-        require(periods.isNotEmpty()) { "DeepSeek 没有生成可用的时间阶段" }
-        dao.replaceTimeline(periods, findings, links.distinct())
-        return periods.size
+        val supportedPeriodIds = findings.mapTo(hashSetOf(), TimelineFindingEntity::periodId)
+        val supportedPeriods = periods.filter { it.id in supportedPeriodIds }
+        require(supportedPeriods.isNotEmpty()) { "AI 模型没有生成带有效证据的时间阶段" }
+        dao.replaceTimeline(supportedPeriods, findings.filter { it.periodId in supportedPeriodIds }, links.distinct())
+        return supportedPeriods.size
     }
 
     private suspend fun postJson(url: String, authorization: String?, payload: JSONObject): JSONObject {
@@ -158,13 +178,8 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
         return response
     }
 
-    private fun <T> sampleEvenly(items: List<T>, limit: Int): List<T> {
-        if (items.size <= limit) return items
-        return (0 until limit).map { index -> items[(index.toLong() * (items.size - 1) / (limit - 1)).toInt()] }.distinct()
-    }
-
     private fun strings(items: JSONArray?): List<String> = if (items == null) emptyList() else (0 until items.length()).mapNotNull { items.optString(it).takeIf(String::isNotBlank) }
-    private fun parseDate(value: String): Long? = runCatching { LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toEpochSecond() }.getOrNull()
+    private fun parseDate(value: String): Long? = runCatching { LocalDate.parse(value).atStartOfDay(zoneId).toEpochSecond() }.getOrNull()
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun cleanNarrative(value: String): String = value
         .replace(Regex("(?i)\\b(?:FACT|OPINION|INFERENCE|EVIDENCE)\\s*[:：]?"), "")
@@ -173,5 +188,6 @@ class TimelineRepository(private val dao: LibraryDao, private val gateway: AiGat
         .trim()
 }
 
+private val allowedTopics = setOf("自我成长", "情绪", "关系", "工作", "阅读", "价值观", "其他")
 private fun normalizeSeconds(value: Long): Long = if (value > 10_000_000_000L) value / 1000 else value
-private fun date(epochSeconds: Long): String = Instant.ofEpochSecond(epochSeconds).atZone(ZoneOffset.UTC).toLocalDate().toString()
+private fun date(epochSeconds: Long, zoneId: ZoneId): String = Instant.ofEpochSecond(epochSeconds).atZone(zoneId).toLocalDate().toString()

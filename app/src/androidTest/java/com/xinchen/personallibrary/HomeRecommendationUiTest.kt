@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.xinchen.personallibrary.ui.Book
 import com.xinchen.personallibrary.ui.HomeRecommendation
@@ -167,6 +168,30 @@ class HomeRecommendationUiTest {
         assertEquals("highlights", route)
         composeRule.onNodeWithText("想法").performClick()
         assertEquals("thoughts", route)
+    }
+
+    @Test
+    fun emptyLibraryStillOffersDirectThoughtCapture() {
+        var route = ""
+        composeRule.setContent {
+            XinchenTheme {
+                HomeScreen(
+                    books = emptyList(),
+                    thoughts = emptyList(),
+                    activityTimestamps = emptyList(),
+                    recommendations = emptyList(),
+                    personalizationReady = false,
+                    timelineLoading = false,
+                    onRefreshRecommendations = {},
+                    onFeedback = { _, _ -> },
+                    onOpenRecommendation = {},
+                    onNavigate = { route = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("记录想法").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals("record", route)
     }
 
     @Test

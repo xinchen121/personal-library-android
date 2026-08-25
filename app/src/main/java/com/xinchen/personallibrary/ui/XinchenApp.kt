@@ -207,7 +207,7 @@ internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTime
     ReadingHeatmap(activityTimestamps)
     SectionTitle("快捷入口")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        QuickAction("▤", "打开书架", "library", onNavigate, Modifier.weight(1f)); QuickAction("⌁", "时间轴", "timeline", onNavigate, Modifier.weight(1f)); QuickAction("✦", "问 AI", "ai", onNavigate, Modifier.weight(1f))
+        QuickAction("＋", "记录想法", "record", onNavigate, Modifier.weight(1f)); QuickAction("⌁", "时间轴", "timeline", onNavigate, Modifier.weight(1f)); QuickAction("✦", "问 AI", "ai", onNavigate, Modifier.weight(1f))
     }
     SectionTitle("最近记录")
     if (thoughts.isEmpty()) Text("还没有个人记录。写下第一条想法后，它会出现在这里。", color = Faint, fontSize = 13.sp)
