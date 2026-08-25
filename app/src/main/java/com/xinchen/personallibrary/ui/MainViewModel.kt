@@ -23,6 +23,7 @@ import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
 import com.xinchen.personallibrary.data.ChatRoute
 import com.xinchen.personallibrary.data.GreetingTemplatePool
+import com.xinchen.personallibrary.data.UserSettingsStore
 import com.xinchen.personallibrary.data.AgentPlanner
 import com.xinchen.personallibrary.data.AgentAction
 import com.xinchen.personallibrary.data.AgentObservation
@@ -93,6 +94,7 @@ data class MainUiState(
     val relatedBooks: List<RelatedBookCard> = emptyList(),
     val aiContextBook: Book? = null,
     val personalizationReady: Boolean = false,
+    val displayName: String = "新晨",
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
@@ -114,12 +116,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val embeddedModelInstaller = EmbeddedModelInstaller(application)
     private val apiKeyStore = ApiKeyStore(application)
+    private val userSettings = UserSettingsStore(application)
     private val _uiState = MutableStateFlow(MainUiState(
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
         workerUrl = embeddingSettings.getWorkerUrl(),
         selectedAiModelId = embeddingSettings.getAiModelId(),
         hasLocalEmbeddingModel = File(embeddingSettings.getModelPath()).isFile,
         hasLocalTokenizer = File(embeddingSettings.getTokenizerPath()).isFile,
+        displayName = userSettings.getDisplayName(),
     ))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -474,7 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (initialRoute.route == ChatRoute.TEMPLATE) {
-            val response = GreetingTemplatePool.render()
+            val response = GreetingTemplatePool.render(name = _uiState.value.displayName)
             viewModelScope.launch {
                 persistLocalResponse(query.trim(), response)
                 _uiState.update { it.copy(aiAnswer = response, answerUncertainty = null, answerMode = "CHAT", aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
@@ -494,6 +498,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         executePersonalRag(query)
+    }
+
+    fun saveDisplayName(value: String) {
+        val normalized = userSettings.saveDisplayName(value)
+        _uiState.update { it.copy(displayName = normalized, saveMessage = "以后我会称呼你为 $normalized") }
     }
 
     private fun executeGeneralModel(query: String, reason: String) {

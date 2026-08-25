@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import com.xinchen.personallibrary.ui.Book
 import com.xinchen.personallibrary.ui.HomeRecommendation
 import com.xinchen.personallibrary.ui.HomeScreen
@@ -15,6 +16,7 @@ import com.xinchen.personallibrary.ui.ReaderScreen
 import com.xinchen.personallibrary.ui.RelatedBookCard
 import com.xinchen.personallibrary.ui.TimelineOverview
 import com.xinchen.personallibrary.ui.TopicTimelineAnalysis
+import com.xinchen.personallibrary.ui.SettingsScreen
 import com.xinchen.personallibrary.data.TimelineEvidence
 import com.xinchen.personallibrary.data.TimelineFinding
 import com.xinchen.personallibrary.data.TimelinePeriod
@@ -224,6 +226,31 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("查看这段变化的原因  ↓")[0].performClick()
         composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
         composeRule.onAllNodesWithText("AI 推理层", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun settingsSavesCustomDisplayName() {
+        var saved = ""
+        composeRule.setContent {
+            XinchenTheme {
+                SettingsScreen(
+                    connected = false,
+                    syncing = false,
+                    selectedModelId = "xiaomi",
+                    displayName = "新晨",
+                    onSaveDisplayName = { saved = it },
+                    onSelectModel = {},
+                    onConnect = {},
+                    onSync = {},
+                    onDisconnect = {},
+                    onOpenProfile = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("新晨").performTextReplacement("小林")
+        composeRule.onNodeWithText("保存称呼").performClick()
+        assertEquals("小林", saved)
     }
 
     private fun timelinePeriod(

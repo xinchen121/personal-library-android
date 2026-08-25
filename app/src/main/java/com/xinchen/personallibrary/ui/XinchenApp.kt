@@ -139,7 +139,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation); navController.navigate("reader") }, { book -> viewModel.selectBook(book); navController.navigate("reader") }, onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation); navController.navigate("reader") }, { book -> viewModel.selectBook(book); navController.navigate("reader") }, onNavigate = navController::navigate, displayName = state.displayName) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("highlights") { HighlightArchiveScreen(state.libraryHighlights) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
             composable("thoughts") { ThoughtArchiveScreen(state.libraryReflections, state.thoughts) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
@@ -151,7 +151,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, state.displayName, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
         }
     }
 }
@@ -168,7 +168,7 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, personalizationReady: Boolean, timelineLoading: Boolean, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onOpenBook: (Book) -> Unit = {}, onNavigate: (String) -> Unit) = Page("我的阅读看板", "xinchen · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, personalizationReady: Boolean, timelineLoading: Boolean, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onOpenBook: (Book) -> Unit = {}, onNavigate: (String) -> Unit, displayName: String = "新晨") = Page("我的阅读看板", "$displayName · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
     val highlights = books.sumOf { it.highlightCount }
     val reflections = books.sumOf { it.reflectionCount } + thoughts.size
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -966,9 +966,11 @@ private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, on
 
 private fun profileStatus(status: String): String = when (status) { "CONFIRMED" -> "已确认"; "REJECTED" -> "已拒绝"; "SUPERSEDED" -> "已被新信息取代"; "EXPIRED" -> "可能已过时"; else -> "等待确认" }
 
-@Composable private fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
+@Composable internal fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, displayName: String, onSaveDisplayName: (String) -> Unit, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
     var key by remember { mutableStateOf("") }
     Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
+        SectionTitle("个人称呼")
+        DisplayNameSettingsCard(displayName, onSaveDisplayName)
         SectionTitle("长期画像")
         Card(Modifier.fillMaxWidth().clickable { onOpenProfile() }, shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
             Column(Modifier.padding(16.dp)) {
@@ -1007,6 +1009,24 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
         }
         SectionTitle("本地数据库")
         ThoughtCard("书籍、划线、个人想法和成长记录保存在 Room 数据库中。同步后会自动在本机更新检索数据。", "隐私设计", "API Key：Android Keystore 加密 · 正文与语义分析：仅在本机处理")
+    }
+}
+
+@Composable
+private fun DisplayNameSettingsCard(displayName: String, onSave: (String) -> Unit) {
+    var draft by remember(displayName) { mutableStateOf(displayName) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("你希望我如何称呼你？", color = Ink, fontWeight = FontWeight.Bold)
+            Text("默认是“新晨”，只保存在这台设备上，也会用于本地问候语。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+            OutlinedTextField(draft, { draft = it.take(20) }, Modifier.fillMaxWidth().padding(top = 12.dp), label = { Text("显示名称") }, singleLine = true, shape = RoundedCornerShape(15.dp))
+            Button(
+                onClick = { onSave(draft) },
+                enabled = draft.isNotBlank() && draft.trim() != displayName,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Ink),
+            ) { Text("保存称呼") }
+        }
     }
 }
 
