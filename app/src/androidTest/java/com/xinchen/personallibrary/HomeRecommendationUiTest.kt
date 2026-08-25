@@ -95,7 +95,7 @@ class HomeRecommendationUiTest {
         )
         composeRule.setContent {
             XinchenTheme {
-                ReaderScreen(source, emptyList(), emptyList(), listOf(related), false, {}, {}, {})
+                ReaderScreen(source, null, emptyList(), emptyList(), listOf(related), false, {}, {}, {})
             }
         }
 
@@ -104,5 +104,22 @@ class HomeRecommendationUiTest {
         composeRule.onNodeWithText("关联观点").assertIsDisplayed()
         composeRule.onNodeWithText("不同可能性").assertIsDisplayed()
         composeRule.onNodeWithText("本地证据尚不足以确认两本书存在观点冲突。").assertIsDisplayed()
+    }
+
+    @Test
+    fun recommendedBookDetailShowsOneUserFacingExplanation() {
+        val book = Book("book:new", "边界练习册", "", author = "测试作者", readingState = "UNREAD")
+        val explanation = "你最近正在重新理解关系中的边界与行动。这本尚未读过的书提供了可练习的切入点，但不会预先替你下结论；可以先从最贴近当前困惑的章节开始，再判断它是否适合你。"
+        val recommendation = HomeRecommendation("recommendation:new", book, "EXPLORE", .8f, explanation, listOf("关系", "边界"), "本地还没有这本书的笔记。")
+
+        composeRule.setContent {
+            XinchenTheme {
+                ReaderScreen(book, recommendation, emptyList(), emptyList(), emptyList(), false, {}, {}, {})
+            }
+        }
+
+        composeRule.onNodeWithText("为什么此刻推荐给你").assertIsDisplayed()
+        composeRule.onNodeWithText(explanation).assertIsDisplayed()
+        composeRule.onAllNodesWithText("FACT", useUnmergedTree = true).assertCountEquals(0)
     }
 }

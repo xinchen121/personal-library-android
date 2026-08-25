@@ -15,6 +15,7 @@ import com.xinchen.personallibrary.data.ProfileRepository
 import com.xinchen.personallibrary.data.PersonalizationReadiness
 import com.xinchen.personallibrary.data.RetrievalPolicy
 import com.xinchen.personallibrary.data.RecommendationRepository
+import com.xinchen.personallibrary.data.RecommendationExplanationRepository
 import com.xinchen.personallibrary.data.BookRelationRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineRepository
@@ -29,6 +30,7 @@ import com.xinchen.personallibrary.data.LocalToolExecutor
 import com.xinchen.personallibrary.data.ToolExecutionResult
 import com.xinchen.personallibrary.data.ToolEvidence
 import com.xinchen.personallibrary.data.local.AppDatabase
+import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
 import com.xinchen.personallibrary.data.local.AnswerSectionCitationEntity
@@ -53,7 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
-data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null)
+data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null, val intro: String = "", val category: String = "", val deepLink: String? = null, val readingState: String = "UNKNOWN")
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String)
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String)
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
@@ -83,6 +85,7 @@ data class MainUiState(
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
+    val selectedRecommendation: HomeRecommendation? = null,
     val relatedBooks: List<RelatedBookCard> = emptyList(),
     val aiContextBook: Book? = null,
     val personalizationReady: Boolean = false,
@@ -100,6 +103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val timelineRepository = TimelineRepository(dao, AiGateway.create())
     private val localToolExecutor = LocalToolExecutor(dao)
     private val recommendationRepository = RecommendationRepository(dao)
+    private val recommendationExplanationRepository = RecommendationExplanationRepository(dao, AiGateway.create())
     private val bookRelationRepository = BookRelationRepository(dao)
     private var bookRelationJob: Job? = null
     private val embeddingSettings = EmbeddingSettingsStore(application)
@@ -127,10 +131,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             combine(repository.books, repository.thoughts, repository.analysisChunkCount) { books, thoughts, count ->
-                val mappedBooks = books.map { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }
+                val mappedBooks = books.map(BookEntity::toUiBook)
                 val mappedThoughts = thoughts.map { Thought(it.id, it.content, it.source, it.mood, formatDate(it.createdAt)) }
                 Triple(mappedBooks, mappedThoughts, count)
-            }.collect { (books, thoughts, count) -> _uiState.update { it.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = it.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } } ?: books.firstOrNull()) } }
+            }.collect { (books, thoughts, count) -> _uiState.update { state -> state.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = state.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } ?: selected } ?: books.firstOrNull()) } }
         }
         viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
@@ -145,9 +149,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             recommendationRepository.homeRecommendations.collect { items ->
-                _uiState.update { state -> state.copy(homeRecommendations = items.take(3).map { item ->
-                    HomeRecommendation(item.id, item.book.let { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }, item.fitType, item.score, item.reasonNow, item.matchedTopics, item.caveat)
-                }) }
+                _uiState.update { state ->
+                    val mapped = items.take(3).map { item ->
+                        HomeRecommendation(item.id, item.book.toUiBook(), item.fitType, item.score, item.reasonNow, item.matchedTopics, item.caveat)
+                    }
+                    state.copy(
+                        homeRecommendations = mapped,
+                        selectedRecommendation = state.selectedRecommendation?.let { selected -> mapped.find { it.id == selected.id } ?: selected },
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -198,13 +208,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importBook(uri: String, title: String) { viewModelScope.launch { repository.addLocalBook(uri, title); message("《$title》已加入本地书架") } }
-    fun selectBook(book: Book) {
-        _uiState.update { it.copy(selectedBook = book, relatedBooks = emptyList(), isLoadingBook = true, highlights = emptyList(), reflections = emptyList()) }
+    fun selectBook(book: Book) = openBook(book, null)
+    fun selectRecommendedBook(item: HomeRecommendation) = openBook(item.book, item)
+
+    private fun openBook(book: Book, recommendation: HomeRecommendation?) {
+        _uiState.update { it.copy(selectedBook = book, selectedRecommendation = recommendation, relatedBooks = emptyList(), isLoadingBook = true, highlights = emptyList(), reflections = emptyList()) }
         bookRelationJob?.cancel()
         bookRelationJob = viewModelScope.launch {
             bookRelationRepository.observe(book.id).collect { relations ->
                 _uiState.update { state -> state.copy(relatedBooks = relations.map { item ->
-                    RelatedBookCard(item.book.let { Book(it.id, it.title, it.localUri.orEmpty(), it.readingProgress, it.author, it.source, it.highlightCount, it.reflectionCount, it.coverUrl) }, item.relationType, item.summary, item.commonPoints, item.conflictingPoints, item.confidence)
+                    RelatedBookCard(item.book.toUiBook(), item.relationType, item.summary, item.commonPoints, item.conflictingPoints, item.confidence)
                 }) }
             }
         }
@@ -215,12 +228,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { current -> if (current.selectedBook?.id == book.id) current.copy(highlights = highlights, reflections = reflections, isLoadingBook = false) else current }
         }
     }
-    fun selectRecommendedBook(book: Book) = selectBook(book)
     fun setAiBookContext(book: Book) { _uiState.update { it.copy(aiContextBook = book) } }
     fun clearAiBookContext() { _uiState.update { it.copy(aiContextBook = null) } }
     fun refreshRecommendations() {
         if (!_uiState.value.personalizationReady) return message(PersonalizationReadiness.REQUIRED_MESSAGE)
-        viewModelScope.launch { runCatching { recommendationRepository.refreshHome(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } }
+        viewModelScope.launch { runCatching { refreshAndExplainRecommendations(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } }
+    }
+    private suspend fun refreshAndExplainRecommendations(force: Boolean) {
+        val cards = recommendationRepository.refreshHome(force = force)
+        if (cards.isEmpty()) return
+        recommendationExplanationRepository.enrich(
+            embeddingSettings.getWorkerUrl(),
+            workerAuthorization(),
+            selectedModelId(),
+            cards,
+        )
     }
     fun feedbackRecommendation(item: HomeRecommendation, action: String) {
         viewModelScope.launch {
@@ -756,7 +778,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { count ->
                     _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
                     launch {
-                        runCatching { recommendationRepository.refreshHome(force = force) }
+                        runCatching { refreshAndExplainRecommendations(force = force) }
                             .onFailure { error -> Log.e("XinchenRecommendation", "Recommendation refresh after timeline failed", error) }
                     }
                 }
@@ -801,3 +823,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun formatDateTime(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
     private fun formatUnixDate(seconds: Long): String = if (seconds <= 0) "" else Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 }
+
+private fun BookEntity.toUiBook() = Book(
+    id = id,
+    title = title,
+    uri = localUri.orEmpty(),
+    progress = readingProgress,
+    author = author,
+    source = source,
+    highlightCount = highlightCount,
+    reflectionCount = reflectionCount,
+    coverUrl = coverUrl,
+    intro = intro,
+    category = category,
+    deepLink = deepLink,
+    readingState = readingState,
+)

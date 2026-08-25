@@ -54,6 +54,9 @@ interface LibraryDao {
     @Query("UPDATE book_recommendations SET status = :status WHERE id = :id")
     suspend fun updateRecommendationStatus(id: String, status: String)
 
+    @Query("UPDATE book_recommendations SET reasonNow = :reasonNow, caveat = :caveat, matchedTopics = :matchedTopics, fitType = :fitType, score = :score WHERE id = :id AND bookId = :bookId")
+    suspend fun updateRecommendationExplanation(id: String, bookId: String, reasonNow: String, caveat: String, matchedTopics: String, fitType: String, score: Float)
+
     @Query("DELETE FROM book_recommendations WHERE surface = :surface")
     suspend fun clearRecommendations(surface: String)
 
@@ -252,6 +255,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM timeline_periods ORDER BY startAt DESC LIMIT :limit")
     suspend fun getRecentTimelinePeriods(limit: Int = 10): List<TimelinePeriodEntity>
+
+    @Query("SELECT * FROM timeline_findings WHERE periodId = :periodId ORDER BY confidence DESC LIMIT :limit")
+    suspend fun getTimelineFindings(periodId: String, limit: Int = 24): List<TimelineFindingEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTimelinePeriods(items: List<TimelinePeriodEntity>)

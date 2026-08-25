@@ -136,9 +136,9 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation.book); navController.navigate("reader") }, onNavigate = navController::navigate) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation); navController.navigate("reader") }, onNavigate = navController::navigate) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
-            composable("reader") { ReaderScreen(state.selectedBook, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
+            composable("reader") { ReaderScreen(state.selectedBook, state.selectedRecommendation, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
             composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
@@ -376,9 +376,10 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
 }
 
 @Composable
-internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections: List<Reflection>, relatedBooks: List<RelatedBookCard>, loading: Boolean, onOpenRelated: (RelatedBookCard) -> Unit, onAskAi: (Book) -> Unit, onWriteThought: () -> Unit) {
+internal fun ReaderScreen(book: Book?, recommendation: HomeRecommendation?, highlights: List<Highlight>, reflections: List<Reflection>, relatedBooks: List<RelatedBookCard>, loading: Boolean, onOpenRelated: (RelatedBookCard) -> Unit, onAskAi: (Book) -> Unit, onWriteThought: () -> Unit) {
     var tab by remember(book?.id) { mutableStateOf("划线") }
     Page(book?.title ?: "书籍详情", book?.author?.ifBlank { "微信读书" } ?: "微信读书", "已阅读 ${((book?.progress ?: 0f) * 100).toInt()}% · ${book?.highlightCount ?: 0} 条划线 · ${book?.reflectionCount ?: 0} 个想法") {
+        recommendation?.takeIf { it.book.id == book?.id }?.let { RecommendationExplanationCard(it) }
         ReaderTabs(tab, highlights.size, reflections.size, relatedBooks.size) { tab = it }
         if (loading) {
             Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) }
@@ -393,6 +394,26 @@ internal fun ReaderScreen(book: Book?, highlights: List<Highlight>, reflections:
             Button(onClick = { onAskAi(current) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Gold)) { Text("✦ 围绕这本书问 AI", color = Ink) }
         }
         Button(onClick = onWriteThought, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("✎ 记录新的联想") }
+    }
+}
+
+@Composable
+private fun RecommendationExplanationCard(item: HomeRecommendation) {
+    Card(
+        Modifier.fillMaxWidth().padding(top = 18.dp),
+        shape = RoundedCornerShape(21.dp),
+        colors = CardDefaults.cardColors(containerColor = Ink),
+    ) {
+        Column(Modifier.padding(17.dp)) {
+            Text("为什么此刻推荐给你", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(item.reasonNow, color = Color.White, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 9.dp))
+            if (item.matchedTopics.isNotEmpty()) {
+                Text(item.matchedTopics.joinToString(" · "), color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+            if (item.caveat.isNotBlank()) {
+                Text("说明：${item.caveat}", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
     }
 }
 
