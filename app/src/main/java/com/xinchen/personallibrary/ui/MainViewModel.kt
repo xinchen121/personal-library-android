@@ -20,6 +20,8 @@ import com.xinchen.personallibrary.data.BookRelationRepository
 import com.xinchen.personallibrary.data.BookContextSearchRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineDarkLine
+import com.xinchen.personallibrary.data.DarkLineGenerationStatus
+import com.xinchen.personallibrary.data.TimelineGenerationResult
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
 import com.xinchen.personallibrary.data.ChatRoute
@@ -90,6 +92,7 @@ data class MainUiState(
     val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(), val toolTrace: List<ToolTrace> = emptyList(), val agentTrace: List<AgentStepTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val timelineDarkLines: List<TimelineDarkLine> = emptyList(), val isTimelineLoading: Boolean = false,
+    val timelineDarkLineNotice: String? = null,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
     val selectedRecommendation: HomeRecommendation? = null,
@@ -778,8 +781,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "generate_timeline" -> {
             val workerUrl = embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank) ?: error("AI Worker 尚未配置")
             profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
-            val count = timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId())
-            ToolExecutionResult(call.toolId, "思想时间轴已重新生成，共 $count 个阶段。", changedState = true)
+            val result = timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId())
+            _uiState.update { it.copy(timelineDarkLineNotice = result.darkLineNotice()) }
+            ToolExecutionResult(call.toolId, result.timelineMessage(), changedState = result.monthlyPeriodsGenerated > 0 || result.darkLineEntries > 0)
         }
         "rebuild_embeddings" -> {
             val modelPath = embeddingSettings.getModelPath()
@@ -889,8 +893,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
                 timelineRepository.generate(workerUrl, workerAuthorization(), force, selectedModelId())
             }
-                .onSuccess { count ->
-                    _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "思想时间轴已更新：$count 个阶段" else it.saveMessage) }
+                .onSuccess { result ->
+                    _uiState.update {
+                        it.copy(
+                            isTimelineLoading = false,
+                            timelineDarkLineNotice = result.darkLineNotice(),
+                            saveMessage = if (notify) result.timelineMessage() else it.saveMessage,
+                        )
+                    }
                     launch {
                         runCatching { refreshAndExplainRecommendations(force = force) }
                             .onFailure { error -> Log.e("XinchenRecommendation", "Recommendation refresh after timeline failed", error) }
@@ -898,9 +908,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { error ->
                     Log.e("XinchenTimeline", "Timeline generation failed", error)
-                    _uiState.update { it.copy(isTimelineLoading = false, saveMessage = if (notify) "时间轴生成失败：${error.message ?: "未知错误"}" else it.saveMessage) }
+                    val failure = "细流长廊生成失败：${error.message ?: "未知错误"}"
+                    _uiState.update { it.copy(isTimelineLoading = false, timelineDarkLineNotice = failure, saveMessage = if (notify) failure else it.saveMessage) }
                 }
         }
+    }
+
+    private fun TimelineGenerationResult.darkLineNotice(): String? = when (darkLineStatus) {
+        DarkLineGenerationStatus.UNSUPPORTED -> "当前 AI 服务尚未支持细流长廊，月度小传不受影响。请更新服务后重试。"
+        DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE -> "暗线生成已经完成，但现有记录还不足以形成可验证的暗线条目。"
+        DarkLineGenerationStatus.NO_EVIDENCE -> "还没有可用于生成暗线的个人记录。"
+        DarkLineGenerationStatus.AVAILABLE, DarkLineGenerationStatus.ALREADY_CURRENT -> null
+    }
+
+    private fun TimelineGenerationResult.timelineMessage(): String = when (darkLineStatus) {
+        DarkLineGenerationStatus.UNSUPPORTED -> "月度小传已更新，但细流长廊服务尚未上线。"
+        DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE -> "时间轴已更新；当前证据暂未形成暗线条目。"
+        DarkLineGenerationStatus.NO_EVIDENCE -> "没有可用于更新时间轴的个人记录。"
+        DarkLineGenerationStatus.ALREADY_CURRENT -> "思想时间轴已经是最新状态，共 $darkLineEntries 条暗线记录。"
+        DarkLineGenerationStatus.AVAILABLE -> "思想时间轴已更新：$monthlyPeriodsGenerated 个月度小传，$darkLineEntries 条暗线记录。"
     }
 
     fun importEmbeddingModel(uri: Uri) = importPrivateFile(uri, "embeddinggemma.tflite") { path ->

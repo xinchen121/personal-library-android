@@ -96,6 +96,16 @@ object TimelineDarkLineCatalog {
     val ids = all.mapTo(linkedSetOf(), TimelineDarkLine::id)
 }
 
+enum class DarkLineGenerationStatus { AVAILABLE, INSUFFICIENT_EVIDENCE, UNSUPPORTED, NO_EVIDENCE, ALREADY_CURRENT }
+
+data class TimelineGenerationResult(
+    val monthlyPeriodsGenerated: Int,
+    val darkLineEntries: Int,
+    val darkLineStatus: DarkLineGenerationStatus,
+)
+
+private data class DarkLineGenerationResult(val entryCount: Int, val supported: Boolean)
+
 private data class TimelineGenerationContext(
     val evidenceMonthById: Map<Long, String>,
     val evidenceDescriptorById: Map<Long, TimelineEvidenceDescriptor>,
@@ -223,11 +233,43 @@ class TimelineRepository(
         }
     }
 
-    suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): Int {
-        if (workerUrl.isBlank() || (!force && dao.getTimelinePeriodCount() > 0)) return 0
+    suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): TimelineGenerationResult {
+        val existingPeriods = dao.getTimelinePeriodCount()
+        val existingDarkLines = dao.getTimelineDarkLineEntryCount()
+        generationShortcut(workerUrl, force, existingPeriods, existingDarkLines)?.let { return it }
         val selected = TimelineEvidencePolicy.select(dao.getAllEvidenceChunks(), MAX_EVIDENCE, zoneId)
-        if (selected.isEmpty()) return 0
+        if (selected.isEmpty()) return TimelineGenerationResult(0, existingDarkLines, DarkLineGenerationStatus.NO_EVIDENCE)
         val context = buildGenerationContext(selected)
+        val monthlyPeriodsGenerated = if (force || existingPeriods == 0) {
+            generateMonthlyTimeline(workerUrl, authorization, modelProvider, context)
+        } else 0
+        val darkLines = generateDarkLines(workerUrl, authorization, modelProvider, context)
+        return TimelineGenerationResult(monthlyPeriodsGenerated, darkLines.entryCount, darkLineStatus(darkLines))
+    }
+
+    private fun generationShortcut(
+        workerUrl: String,
+        force: Boolean,
+        existingPeriods: Int,
+        existingDarkLines: Int,
+    ): TimelineGenerationResult? = when {
+        workerUrl.isBlank() -> TimelineGenerationResult(0, existingDarkLines, DarkLineGenerationStatus.UNSUPPORTED)
+        !force && existingPeriods > 0 && existingDarkLines > 0 -> TimelineGenerationResult(0, existingDarkLines, DarkLineGenerationStatus.ALREADY_CURRENT)
+        else -> null
+    }
+
+    private fun darkLineStatus(result: DarkLineGenerationResult): DarkLineGenerationStatus = when {
+        !result.supported -> DarkLineGenerationStatus.UNSUPPORTED
+        result.entryCount == 0 -> DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE
+        else -> DarkLineGenerationStatus.AVAILABLE
+    }
+
+    private suspend fun generateMonthlyTimeline(
+        workerUrl: String,
+        authorization: String?,
+        modelProvider: String,
+        context: TimelineGenerationContext,
+    ): Int {
         val response = requestMonthlyItems(workerUrl, authorization, modelProvider, context)
         val generated = parseMonthlyTimeline(response.items, context)
         if (response.usesMonthlyContract) {
@@ -235,7 +277,6 @@ class TimelineRepository(
         }
         require(generated.periods.isNotEmpty()) { "AI 模型没有生成带有效证据的月度小传" }
         dao.replaceTimeline(generated.periods, generated.findings, generated.links)
-        generateDarkLines(workerUrl, authorization, modelProvider, context)
         return generated.periods.size
     }
 
@@ -392,7 +433,7 @@ class TimelineRepository(
         authorization: String?,
         modelProvider: String,
         context: TimelineGenerationContext,
-    ) {
+    ): DarkLineGenerationResult {
         val entries = mutableListOf<TimelineDarkLineEntryEntity>()
         val findings = mutableListOf<TimelineDarkLineFindingEntity>()
         val links = mutableListOf<TimelineDarkLineEvidenceEntity>()
@@ -412,7 +453,7 @@ class TimelineRepository(
                 .put("profileClaims", context.profileClaims)
                 .put("recentMessages", JSONArray())
             val response = postJsonOrNullOnNotFound(workerUrl.trimEnd('/') + "/v1/timeline/dark-lines/generate", authorization, payload)
-                ?: return
+                ?: return DarkLineGenerationResult(dao.getTimelineDarkLineEntryCount(), supported = false)
             val items = response.optJSONArray("entries") ?: JSONArray()
             parseDarkLineItems(items, requestedMonths.toSet(), context, entries, findings, links)
             for (index in 0 until items.length()) {
@@ -429,11 +470,13 @@ class TimelineRepository(
             }
         }
         val supportedEntryIds = findings.mapTo(hashSetOf(), TimelineDarkLineFindingEntity::entryId)
+        val supportedEntries = entries.filter { it.id in supportedEntryIds }
         dao.replaceTimelineDarkLines(
-            entries.filter { it.id in supportedEntryIds },
+            supportedEntries,
             findings.filter { it.entryId in supportedEntryIds },
             links.distinct(),
         )
+        return DarkLineGenerationResult(supportedEntries.size, supported = true)
     }
 
     private fun parseDarkLineItems(

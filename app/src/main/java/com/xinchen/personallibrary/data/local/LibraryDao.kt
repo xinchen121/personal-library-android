@@ -262,6 +262,9 @@ interface LibraryDao {
     @Query("SELECT * FROM timeline_dark_line_entries ORDER BY yearMonth DESC, lineId LIMIT :limit")
     suspend fun getRecentTimelineDarkLineEntries(limit: Int = 20): List<TimelineDarkLineEntryEntity>
 
+    @Query("SELECT COUNT(*) FROM timeline_dark_line_entries")
+    suspend fun getTimelineDarkLineEntryCount(): Int
+
     @Query("SELECT * FROM timeline_dark_line_findings")
     fun observeTimelineDarkLineFindings(): Flow<List<TimelineDarkLineFindingEntity>>
 

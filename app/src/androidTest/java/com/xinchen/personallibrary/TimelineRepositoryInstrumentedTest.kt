@@ -3,6 +3,7 @@ package com.xinchen.personallibrary
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.xinchen.personallibrary.data.DarkLineGenerationStatus
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.local.AppDatabase
 import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
@@ -48,7 +49,9 @@ class TimelineRepositoryInstrumentedTest {
 
         val generated = repository.generate("https://worker.test", null, force = true)
 
-        assertEquals(1, generated)
+        assertEquals(1, generated.monthlyPeriodsGenerated)
+        assertEquals(2, generated.darkLineEntries)
+        assertEquals(DarkLineGenerationStatus.AVAILABLE, generated.darkLineStatus)
         assertEquals(listOf("/v1/timeline/generate", "/v1/timeline/dark-lines/generate"), gateway.paths)
         assertTrue(gateway.payloads[1].getJSONObject("analysisMeta").getJSONArray("requestedMonths").toString().contains("2026-08"))
         val entries = dao.getRecentTimelineDarkLineEntries()
@@ -62,14 +65,36 @@ class TimelineRepositoryInstrumentedTest {
     }
 
     @Test
-    fun oldWorkerWithoutDarkLineRouteStillSavesMonthlyTimeline() = runBlocking {
+    fun oldWorkerWithoutDarkLineRouteReportsUnsupportedInsteadOfFalseSuccess() = runBlocking {
         val dao = database.libraryDao()
         seedEvidence(dao)
         val repository = TimelineRepository(dao, TimelineGateway(darkLineSupported = false), zoneId)
 
-        assertEquals(1, repository.generate("https://worker.test", null, force = true))
+        val result = repository.generate("https://worker.test", null, force = true)
+
+        assertEquals(1, result.monthlyPeriodsGenerated)
+        assertEquals(0, result.darkLineEntries)
+        assertEquals(DarkLineGenerationStatus.UNSUPPORTED, result.darkLineStatus)
         assertEquals(1, dao.getTimelinePeriodCount())
         assertTrue(dao.getRecentTimelineDarkLineEntries().isEmpty())
+    }
+
+    @Test
+    fun existingMonthlyTimelineBackfillsDarkLinesWithoutRegeneratingMonthlyData() = runBlocking {
+        val dao = database.libraryDao()
+        seedEvidence(dao)
+        TimelineRepository(dao, TimelineGateway(darkLineSupported = false), zoneId)
+            .generate("https://worker.test", null, force = true)
+        val gateway = TimelineGateway()
+
+        val result = TimelineRepository(dao, gateway, zoneId)
+            .generate("https://worker.test", null, force = false)
+
+        assertEquals(0, result.monthlyPeriodsGenerated)
+        assertEquals(2, result.darkLineEntries)
+        assertEquals(DarkLineGenerationStatus.AVAILABLE, result.darkLineStatus)
+        assertEquals(listOf("/v1/timeline/dark-lines/generate"), gateway.paths)
+        assertEquals(2, dao.getTimelineDarkLineEntryCount())
     }
 
     private suspend fun seedEvidence(dao: LibraryDao) {

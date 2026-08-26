@@ -312,6 +312,23 @@ class HomeRecommendationUiTest {
     }
 
     @Test
+    fun darkLineGalleryShowsServiceFailureAndOffersRetry() {
+        composeRule.setContent {
+            XinchenTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DarkLineGallery(
+                        TimelineDarkLineCatalog.all,
+                        notice = "当前 AI 服务尚未支持细流长廊，月度小传不受影响。请更新服务后重试。",
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("暗线生成状态").assertIsDisplayed()
+        composeRule.onNodeWithText("重新生成细流长廊").assertIsDisplayed()
+    }
+
+    @Test
     fun settingsSavesCustomDisplayName() {
         var saved = ""
         composeRule.setContent {

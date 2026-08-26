@@ -150,7 +150,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("thoughts") { ThoughtArchiveScreen(state.libraryReflections, state.thoughts) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
             composable("reader") { ReaderScreen(state.selectedBook, state.selectedRecommendation, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
-            composable("timeline") { TimelineScreen(state.timelinePeriods, state.timelineDarkLines, state.isTimelineLoading, viewModel::refreshTimeline) }
+            composable("timeline") { TimelineScreen(state.timelinePeriods, state.timelineDarkLines, state.timelineDarkLineNotice, state.isTimelineLoading, viewModel::refreshTimeline) }
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
@@ -564,7 +564,7 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
 }
 
 @Composable
-private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<TimelineDarkLine>, loading: Boolean, onRefresh: () -> Unit) {
+private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<TimelineDarkLine>, darkLineNotice: String?, loading: Boolean, onRefresh: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf("总览") }
 
     Page(
@@ -588,7 +588,7 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
         if (mode == "总览") {
             TimelineOverview(periods, loading, onRefresh)
         } else {
-            DarkLineGallery(darkLines)
+            DarkLineGallery(darkLines, darkLineNotice, loading, onRefresh)
         }
     }
 }
@@ -676,7 +676,7 @@ internal fun monthEvidenceLabel(period: TimelinePeriod): String = when (period.e
 }
 
 @Composable
-internal fun DarkLineGallery(lines: List<TimelineDarkLine>) {
+internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = null, loading: Boolean = false, onRefresh: () -> Unit = {}) {
     var selectedLineId by rememberSaveable { mutableStateOf("SELF_DIRECTION") }
     var expandedEntryId by rememberSaveable(selectedLineId) { mutableStateOf<String?>(null) }
     val selectedLine = lines.firstOrNull { it.id == selectedLineId } ?: lines.firstOrNull()
@@ -686,6 +686,17 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>) {
             Text("细流长廊", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("五条暗线，各自拥有一间阅览室。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
             Text("同一条记录可以照亮多条暗线，但每条线都必须给出自己的解释和依据。", color = Color(0xFFCBD5DF), fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+    if (notice != null) {
+        Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = SoftCoral)) {
+            Column(Modifier.padding(15.dp)) {
+                Text("暗线生成状态", color = Ink, fontWeight = FontWeight.Bold)
+                Text(notice, color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
+                Button(onClick = onRefresh, enabled = !loading, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
+                    if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White) else Text("重新生成细流长廊")
+                }
+            }
         }
     }
     SectionTitle("选择一条暗线")
