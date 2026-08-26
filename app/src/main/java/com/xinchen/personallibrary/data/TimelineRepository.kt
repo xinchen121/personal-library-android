@@ -96,15 +96,19 @@ object TimelineDarkLineCatalog {
     val ids = all.mapTo(linkedSetOf(), TimelineDarkLine::id)
 }
 
-enum class DarkLineGenerationStatus { AVAILABLE, INSUFFICIENT_EVIDENCE, UNSUPPORTED, NO_EVIDENCE, ALREADY_CURRENT }
+enum class DarkLineGenerationStatus {
+    AVAILABLE, AVAILABLE_WITH_REJECTIONS, REJECTED_UNSAFE_OUTPUT,
+    INSUFFICIENT_EVIDENCE, UNSUPPORTED, NO_EVIDENCE, ALREADY_CURRENT,
+}
 
 data class TimelineGenerationResult(
     val monthlyPeriodsGenerated: Int,
     val darkLineEntries: Int,
     val darkLineStatus: DarkLineGenerationStatus,
+    val darkLineEntriesRejected: Int = 0,
 )
 
-private data class DarkLineGenerationResult(val entryCount: Int, val supported: Boolean)
+private data class DarkLineGenerationResult(val entryCount: Int, val supported: Boolean, val rejectedEntryCount: Int = 0)
 
 private data class TimelineGenerationContext(
     val evidenceMonthById: Map<Long, String>,
@@ -244,7 +248,7 @@ class TimelineRepository(
             generateMonthlyTimeline(workerUrl, authorization, modelProvider, context)
         } else 0
         val darkLines = generateDarkLines(workerUrl, authorization, modelProvider, context)
-        return TimelineGenerationResult(monthlyPeriodsGenerated, darkLines.entryCount, darkLineStatus(darkLines))
+        return TimelineGenerationResult(monthlyPeriodsGenerated, darkLines.entryCount, darkLineStatus(darkLines), darkLines.rejectedEntryCount)
     }
 
     private fun generationShortcut(
@@ -260,6 +264,8 @@ class TimelineRepository(
 
     private fun darkLineStatus(result: DarkLineGenerationResult): DarkLineGenerationStatus = when {
         !result.supported -> DarkLineGenerationStatus.UNSUPPORTED
+        result.entryCount > 0 && result.rejectedEntryCount > 0 -> DarkLineGenerationStatus.AVAILABLE_WITH_REJECTIONS
+        result.rejectedEntryCount > 0 -> DarkLineGenerationStatus.REJECTED_UNSAFE_OUTPUT
         result.entryCount == 0 -> DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE
         else -> DarkLineGenerationStatus.AVAILABLE
     }
@@ -438,6 +444,7 @@ class TimelineRepository(
         val findings = mutableListOf<TimelineDarkLineFindingEntity>()
         val links = mutableListOf<TimelineDarkLineEvidenceEntity>()
         val previousEntries = linkedMapOf<String, JSONObject>()
+        var rejectedEntryCount = 0
         for (batch in context.evidenceByMonth.entries.chunked(MAX_MONTHS_PER_REQUEST)) {
             val requestedMonths = batch.map { it.key }
             val meta = JSONObject()
@@ -454,6 +461,7 @@ class TimelineRepository(
                 .put("recentMessages", JSONArray())
             val response = postJsonOrNullOnNotFound(workerUrl.trimEnd('/') + "/v1/timeline/dark-lines/generate", authorization, payload)
                 ?: return DarkLineGenerationResult(dao.getTimelineDarkLineEntryCount(), supported = false)
+            rejectedEntryCount += response.optJSONObject("analysisMeta")?.optInt("rejectedEntryCount", 0) ?: 0
             val items = response.optJSONArray("entries") ?: JSONArray()
             parseDarkLineItems(items, requestedMonths.toSet(), context, entries, findings, links)
             for (index in 0 until items.length()) {
@@ -476,7 +484,7 @@ class TimelineRepository(
             findings.filter { it.entryId in supportedEntryIds },
             links.distinct(),
         )
-        return DarkLineGenerationResult(supportedEntries.size, supported = true)
+        return DarkLineGenerationResult(supportedEntries.size, supported = true, rejectedEntryCount)
     }
 
     private fun parseDarkLineItems(

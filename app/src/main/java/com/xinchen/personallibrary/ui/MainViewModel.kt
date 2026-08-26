@@ -916,6 +916,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun TimelineGenerationResult.darkLineNotice(): String? = when (darkLineStatus) {
         DarkLineGenerationStatus.UNSUPPORTED -> "当前 AI 服务尚未支持细流长廊，月度小传不受影响。请更新服务后重试。"
+        DarkLineGenerationStatus.AVAILABLE_WITH_REJECTIONS -> "已保留 $darkLineEntries 条合格暗线；另有 $darkLineEntriesRejected 条把非用户表达误写为用户观点的内容被安全拦截。"
+        DarkLineGenerationStatus.REJECTED_UNSAFE_OUTPUT -> "AI 返回的暗线没有通过证据校验，已安全拦截，没有把书摘或其他非用户表达写成你的观点。请重新生成。"
         DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE -> "暗线生成已经完成，但现有记录还不足以形成可验证的暗线条目。"
         DarkLineGenerationStatus.NO_EVIDENCE -> "还没有可用于生成暗线的个人记录。"
         DarkLineGenerationStatus.AVAILABLE, DarkLineGenerationStatus.ALREADY_CURRENT -> null
@@ -923,6 +925,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun TimelineGenerationResult.timelineMessage(): String = when (darkLineStatus) {
         DarkLineGenerationStatus.UNSUPPORTED -> "月度小传已更新，但细流长廊服务尚未上线。"
+        DarkLineGenerationStatus.AVAILABLE_WITH_REJECTIONS -> "时间轴已更新：保留 $darkLineEntries 条暗线，安全拦截 $darkLineEntriesRejected 条违规内容。"
+        DarkLineGenerationStatus.REJECTED_UNSAFE_OUTPUT -> "暗线输出未通过证据校验，已安全拦截，请重新生成。"
         DarkLineGenerationStatus.INSUFFICIENT_EVIDENCE -> "时间轴已更新；当前证据暂未形成暗线条目。"
         DarkLineGenerationStatus.NO_EVIDENCE -> "没有可用于更新时间轴的个人记录。"
         DarkLineGenerationStatus.ALREADY_CURRENT -> "思想时间轴已经是最新状态，共 $darkLineEntries 条暗线记录。"

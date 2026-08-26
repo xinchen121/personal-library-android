@@ -97,6 +97,19 @@ class TimelineRepositoryInstrumentedTest {
         assertEquals(2, dao.getTimelineDarkLineEntryCount())
     }
 
+    @Test
+    fun validDarkLinesSurviveWhenWorkerReportsRejectedUnsafeEntry() = runBlocking {
+        val dao = database.libraryDao()
+        seedEvidence(dao)
+        val result = TimelineRepository(dao, TimelineGateway(rejectedEntryCount = 1), zoneId)
+            .generate("https://worker.test", null, force = true)
+
+        assertEquals(2, result.darkLineEntries)
+        assertEquals(1, result.darkLineEntriesRejected)
+        assertEquals(DarkLineGenerationStatus.AVAILABLE_WITH_REJECTIONS, result.darkLineStatus)
+        assertEquals(2, dao.getTimelineDarkLineEntryCount())
+    }
+
     private suspend fun seedEvidence(dao: LibraryDao) {
         dao.upsertEvidenceChunk(
             EvidenceChunkEntity(
@@ -115,7 +128,10 @@ class TimelineRepositoryInstrumentedTest {
         )
     }
 
-    private class TimelineGateway(private val darkLineSupported: Boolean = true) : AiGateway {
+    private class TimelineGateway(
+        private val darkLineSupported: Boolean = true,
+        private val rejectedEntryCount: Int = 0,
+    ) : AiGateway {
         val paths = mutableListOf<String>()
         val payloads = mutableListOf<JSONObject>()
 
@@ -125,7 +141,11 @@ class TimelineRepositoryInstrumentedTest {
             payloads += JSONObject(Buffer().also(body::writeTo).readUtf8())
             val json = when (path) {
                 "/v1/timeline/generate" -> monthlyResponse
-                "/v1/timeline/dark-lines/generate" -> if (darkLineSupported) darkLineResponse else return Response.error(404, "{\"error\":{\"message\":\"Not found\"}}".toResponseBody("application/json".toMediaType()))
+                "/v1/timeline/dark-lines/generate" -> if (darkLineSupported) {
+                    JSONObject(darkLineResponse)
+                        .put("analysisMeta", JSONObject().put("rejectedEntryCount", rejectedEntryCount))
+                        .toString()
+                } else return Response.error(404, "{\"error\":{\"message\":\"Not found\"}}".toResponseBody("application/json".toMediaType()))
                 else -> error("unexpected path: $path")
             }
             return Response.success(json.toResponseBody("application/json".toMediaType()))
