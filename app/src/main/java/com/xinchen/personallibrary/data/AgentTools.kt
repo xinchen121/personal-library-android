@@ -93,7 +93,7 @@ object AgentPlanner {
         if (query.isBlank()) return null
         if (query.contains("同步") && query.contains("微信读书")) return plan("sync_weread", query, "明确要求同步微信读书数据")
         if (listOf("更新画像", "生成画像", "刷新画像", "重新生成画像").any(query::contains)) return plan("update_long_term_profile", query, "明确要求更新长期画像")
-        if (listOf("生成时间轴", "更新时间轴", "刷新时间轴", "重新生成时间轴").any(query::contains)) return plan("generate_timeline", query, "明确要求重新生成思想时间轴")
+        if (listOf("生成时间轴", "更新时间轴", "刷新时间轴", "重新生成时间轴", "生成细流长廊", "刷新细流长廊", "重新生成暗线").any(query::contains)) return plan("generate_timeline", query, "明确要求重新生成思想时间轴与细流长廊")
         if (listOf("重建向量", "更新向量", "重建检索", "更新检索数据").any(query::contains)) return plan("rebuild_embeddings", query, "明确要求重建本地向量")
         if (query.contains("切换") && listOf("小米", "MiMo", "DeepSeek", "GLM", "GPT", "Claude").any(query::contains)) return plan("switch_ai_model", query, "明确要求切换 AI 模型")
         val hasCurrentBookCue = query.contains("这本书") || query.startsWith("本书") || Regex("[，。！？、\\s]本书").containsMatchIn(query)
@@ -132,7 +132,7 @@ object AgentPlanner {
         if (listOf("上次聊", "之前聊", "历史对话", "问过什么", "对话记录", "对话摘要").any(query::contains)) {
             return plan("search_conversations", query, "明确查找历史对话")
         }
-        if (listOf("思想时间轴", "我的时间轴", "月度小传", "月度长卷", "有哪些阶段", "最近的阶段").any(query::contains)) {
+        if (listOf("思想时间轴", "我的时间轴", "月度小传", "月度长卷", "细流长廊", "我的暗线", "五条暗线", "有哪些阶段", "最近的阶段").any(query::contains)) {
             return plan("get_timeline", query, "明确读取已有时间轴")
         }
         if (listOf("找出", "查找", "搜索", "找到", "提到").any(query::contains)) {
@@ -435,11 +435,21 @@ class LocalToolExecutor(
 
     private suspend fun timeline(call: ToolCall): ToolExecutionResult {
         val periods = dao.getRecentTimelinePeriods(8).reversed()
-        if (periods.isEmpty()) return ToolExecutionResult(call.toolId, "思想时间轴目前还没有可读取的月度小传。")
+        val darkLineEntries = dao.getRecentTimelineDarkLineEntries(20)
+        if (periods.isEmpty() && darkLineEntries.isEmpty()) return ToolExecutionResult(call.toolId, "思想时间轴目前还没有可读取的月度小传或暗线记录。")
         return ToolExecutionResult(call.toolId, buildString {
-            append("当前思想时间轴包含 ${periods.size} 篇近期月度小传：\n\n")
-            periods.forEachIndexed { index, item ->
-                append("${index + 1}. ${item.yearMonth.ifBlank { date(item.startAt).take(7) }} · ${item.title}\n${item.userNarrative.ifBlank { item.summary }}\n")
+            if (periods.isNotEmpty()) {
+                append("当前思想时间轴包含 ${periods.size} 篇近期月度小传：\n\n")
+                periods.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.yearMonth.ifBlank { date(item.startAt).take(7) }} · ${item.title}\n${item.userNarrative.ifBlank { item.summary }}\n")
+                }
+            }
+            append("\n细流长廊固定包含五条暗线：\n")
+            TimelineDarkLineCatalog.all.forEach { line ->
+                val entries = darkLineEntries.filter { it.lineId == line.id }.sortedBy { it.yearMonth }
+                append("- ${line.title}（${line.path}）：")
+                if (entries.isEmpty()) append("尚无足够证据。\n")
+                else append(entries.joinToString("；") { "${it.yearMonth} ${it.title}：${it.narrative}" }).append('\n')
             }
         }.trim())
     }

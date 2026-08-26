@@ -7,14 +7,14 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [BookEntity::class, RecommendationCandidateEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 13, exportSchema = true)
+@Database(entities = [BookEntity::class, RecommendationCandidateEntity::class, HighlightEntity::class, ReflectionEntity::class, ThoughtEntity::class, SyncStateEntity::class, AnalysisChunkEntity::class, AnalysisChunkFts::class, EvidenceChunkEntity::class, CognitiveRecordEntity::class, CognitiveEvidenceEntity::class, EmbeddingRecordEntity::class, ConversationEntity::class, ConversationMessageEntity::class, ConversationSummaryEntity::class, MessageCitationEntity::class, MessageAnswerSectionEntity::class, AnswerSectionCitationEntity::class, ProfileClaimEntity::class, ProfileEvidenceEntity::class, ProfileSourceStateEntity::class, TimelinePeriodEntity::class, TimelineFindingEntity::class, TimelineEvidenceEntity::class, TimelineDarkLineEntryEntity::class, TimelineDarkLineFindingEntity::class, TimelineDarkLineEvidenceEntity::class, RecommendationBatchEntity::class, BookRecommendationEntity::class, BookRelationEntity::class, RecommendationEvidenceEntity::class, RecommendationFeedbackEntity::class], version = 14, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "xinchen-library.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -144,6 +144,19 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `secondaryTopics` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `evidenceQuality` TEXT NOT NULL DEFAULT 'LEGACY'")
                 db.execSQL("ALTER TABLE `timeline_periods` ADD COLUMN `evidenceCount` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_dark_line_entries` (`id` TEXT NOT NULL, `lineId` TEXT NOT NULL, `yearMonth` TEXT NOT NULL, `title` TEXT NOT NULL, `narrative` TEXT NOT NULL, `changeFromPrevious` TEXT NOT NULL, `confidence` REAL NOT NULL, `evidenceQuality` TEXT NOT NULL, `evidenceCount` INTEGER NOT NULL, `generatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_dark_line_entries_lineId` ON `timeline_dark_line_entries` (`lineId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_dark_line_entries_yearMonth` ON `timeline_dark_line_entries` (`yearMonth`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_timeline_dark_line_entries_lineId_yearMonth` ON `timeline_dark_line_entries` (`lineId`, `yearMonth`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_dark_line_findings` (`id` TEXT NOT NULL, `entryId` TEXT NOT NULL, `layer` TEXT NOT NULL, `content` TEXT NOT NULL, `status` TEXT NOT NULL, `confidence` REAL NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_dark_line_findings_entryId` ON `timeline_dark_line_findings` (`entryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_dark_line_findings_layer` ON `timeline_dark_line_findings` (`layer`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `timeline_dark_line_evidence` (`findingId` TEXT NOT NULL, `evidenceChunkId` INTEGER NOT NULL, PRIMARY KEY(`findingId`, `evidenceChunkId`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_timeline_dark_line_evidence_evidenceChunkId` ON `timeline_dark_line_evidence` (`evidenceChunkId`)")
             }
         }
     }

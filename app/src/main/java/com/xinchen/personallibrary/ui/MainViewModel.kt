@@ -19,6 +19,7 @@ import com.xinchen.personallibrary.data.RecommendationExplanationRepository
 import com.xinchen.personallibrary.data.BookRelationRepository
 import com.xinchen.personallibrary.data.BookContextSearchRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
+import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.ChatRouter
 import com.xinchen.personallibrary.data.ChatRoute
@@ -88,7 +89,7 @@ data class MainUiState(
     val selectedCitation: CitationDetail? = null, val isCitationLoading: Boolean = false,
     val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(), val toolTrace: List<ToolTrace> = emptyList(), val agentTrace: List<AgentStepTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
-    val timelinePeriods: List<TimelinePeriod> = emptyList(), val isTimelineLoading: Boolean = false,
+    val timelinePeriods: List<TimelinePeriod> = emptyList(), val timelineDarkLines: List<TimelineDarkLine> = emptyList(), val isTimelineLoading: Boolean = false,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
     val selectedRecommendation: HomeRecommendation? = null,
@@ -160,6 +161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }
         viewModelScope.launch { localEmbeddingRepository.embeddedChunkCount.collect { count -> _uiState.update { it.copy(embeddedChunkCount = count) } } }
         viewModelScope.launch { timelineRepository.periods.collect { periods -> _uiState.update { it.copy(timelinePeriods = periods) } } }
+        viewModelScope.launch { timelineRepository.darkLines.collect { lines -> _uiState.update { it.copy(timelineDarkLines = lines) } } }
         viewModelScope.launch {
             combine(timelineRepository.periods, profileRepository.claims) { periods, claims ->
                 PersonalizationReadiness.isReady(

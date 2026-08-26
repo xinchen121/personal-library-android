@@ -68,6 +68,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.xinchen.personallibrary.data.TimelinePeriod
+import com.xinchen.personallibrary.data.TimelineDarkLine
+import com.xinchen.personallibrary.data.TimelineDarkLineEntry
+import com.xinchen.personallibrary.data.TimelineDarkLineFinding
 import com.xinchen.personallibrary.data.TimelineNarratives
 import com.xinchen.personallibrary.data.AiModels
 import coil.compose.AsyncImage
@@ -147,7 +150,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("thoughts") { ThoughtArchiveScreen(state.libraryReflections, state.thoughts) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
             composable("reader") { ReaderScreen(state.selectedBook, state.selectedRecommendation, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
-            composable("timeline") { TimelineScreen(state.timelinePeriods, state.isTimelineLoading, viewModel::refreshTimeline) }
+            composable("timeline") { TimelineScreen(state.timelinePeriods, state.timelineDarkLines, state.isTimelineLoading, viewModel::refreshTimeline) }
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
@@ -561,24 +564,20 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
 }
 
 @Composable
-private fun TimelineScreen(periods: List<TimelinePeriod>, loading: Boolean, onRefresh: () -> Unit) {
+private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<TimelineDarkLine>, loading: Boolean, onRefresh: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf("总览") }
-    var selectedTopicsText by rememberSaveable { mutableStateOf("自我成长") }
-    var showAnalysis by rememberSaveable { mutableStateOf(false) }
-    val selectedTopics = selectedTopicsText.split('|').filter(String::isNotBlank).toSet()
-    val topics = listOf("自我成长", "情绪", "关系", "工作", "阅读", "价值观")
 
     Page(
-        if (mode == "总览") "翻阅你的月度长卷" else "理解某一部分的自己",
+        if (mode == "总览") "翻阅你的月度长卷" else "沿着五条暗线慢慢阅读自己",
         "思想时间轴",
-        if (mode == "总览") "每个月一篇有标题的小传，主线与次要主题自然交融。" else "选择一个或多个主题，看见它逐月如何变化，以及判断来自哪些记录。",
+        if (mode == "总览") "每个月一篇有标题的小传，主线与次要主题自然交融。" else "每条暗线都有自己的标题，并只在有证据的月份留下深度记录。",
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp).background(Color(0xFFEFE9DC), RoundedCornerShape(16.dp)).padding(4.dp)) {
-            listOf("总览", "专题分析").forEach { item ->
+            listOf("总览大厅", "细流长廊").forEach { item ->
                 Text(
                     item,
-                    Modifier.weight(1f).clickable { mode = item }.background(if (mode == item) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).padding(vertical = 11.dp),
-                    color = if (mode == item) Ink else Muted,
+                    Modifier.weight(1f).clickable { mode = if (item == "总览大厅") "总览" else item }.background(if ((mode == "总览" && item == "总览大厅") || mode == item) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).padding(vertical = 11.dp),
+                    color = if ((mode == "总览" && item == "总览大厅") || mode == item) Ink else Muted,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -589,35 +588,7 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, loading: Boolean, onRe
         if (mode == "总览") {
             TimelineOverview(periods, loading, onRefresh)
         } else {
-            SectionTitle("选择要理解的主题")
-            topics.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { topic ->
-                        val selected = topic in selectedTopics
-                        Text(
-                            (if (selected) "✓ " else "") + topic,
-                            Modifier.weight(1f).clickable {
-                                selectedTopicsText = (if (selected) selectedTopics - topic else selectedTopics + topic).joinToString("|")
-                                showAnalysis = false
-                            }.border(1.dp, if (selected) Gold else Color(0xFFD8D4CB), RoundedCornerShape(50)).background(if (selected) Color(0xFFF3E8CF) else Color.White, RoundedCornerShape(50)).padding(vertical = 10.dp),
-                            color = Ink,
-                            fontSize = 12.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            Button(
-                onClick = { showAnalysis = true },
-                enabled = selectedTopics.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink),
-            ) { Text("分析这些主题的逐月变化", modifier = Modifier.padding(vertical = 4.dp)) }
-
-            if (showAnalysis) TopicTimelineAnalysis(selectedTopics, periods)
-            else Text("分析会先讲清主题逐月发生了什么变化；点开月份后，可以继续查看判断来自哪些记录。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 14.dp))
+            DarkLineGallery(darkLines)
         }
     }
 }
@@ -702,6 +673,97 @@ internal fun monthEvidenceLabel(period: TimelinePeriod): String = when (period.e
     "MEDIUM" -> "${period.evidenceCount} 条有效记录 · 证据正在丰富"
     "LOW" -> "${period.evidenceCount} 条有效记录 · 谨慎版小传"
     else -> if (period.evidenceCount > 0) "${period.evidenceCount} 条有效记录" else "旧版时间记录"
+}
+
+@Composable
+internal fun DarkLineGallery(lines: List<TimelineDarkLine>) {
+    var selectedLineId by rememberSaveable { mutableStateOf("SELF_DIRECTION") }
+    var expandedEntryId by rememberSaveable(selectedLineId) { mutableStateOf<String?>(null) }
+    val selectedLine = lines.firstOrNull { it.id == selectedLineId } ?: lines.firstOrNull()
+
+    Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+        Column(Modifier.padding(18.dp)) {
+            Text("细流长廊", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("五条暗线，各自拥有一间阅览室。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("同一条记录可以照亮多条暗线，但每条线都必须给出自己的解释和依据。", color = Color(0xFFCBD5DF), fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+    SectionTitle("选择一条暗线")
+    lines.forEach { line ->
+        val selected = line.id == selectedLine?.id
+        Card(
+            Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { selectedLineId = line.id },
+            shape = RoundedCornerShape(17.dp),
+            colors = CardDefaults.cardColors(containerColor = if (selected) Ink else Color.White),
+        ) {
+            Column(Modifier.padding(15.dp)) {
+                Text(line.title, color = if (selected) Gold else Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(line.path, color = if (selected) Color.White else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("${line.entries.size} 个有记录月份", color = if (selected) Color(0xFFCBD5DF) else Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+
+    selectedLine?.let { line ->
+        SectionTitle("${line.title} · 独立阅览室")
+        Text(line.description, color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(bottom = 13.dp))
+        if (line.entries.isEmpty()) {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(17.dp)) {
+                    Text("这条暗线还没有足够证据", color = Ink, fontWeight = FontWeight.Bold)
+                    Text("长廊不会为了填满月份而编造内容。继续记录后，有依据的月份会从这里开始生长。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+                }
+            }
+        } else {
+            line.entries.forEachIndexed { index, entry ->
+                DarkLineEntryCard(
+                    entry = entry,
+                    current = index == line.entries.lastIndex,
+                    expanded = expandedEntryId == entry.id,
+                    onToggle = { expandedEntryId = if (expandedEntryId == entry.id) null else entry.id },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DarkLineEntryCard(entry: TimelineDarkLineEntry, current: Boolean, expanded: Boolean, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 13.dp).height(IntrinsicSize.Min)) {
+        Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFBBC2C8), CircleShape))
+            Box(Modifier.width(2.dp).weight(1f).background(Color(0xFFE2DED5)))
+        }
+        Card(Modifier.weight(1f).padding(start = 12.dp).clickable(onClick = onToggle), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(formatYearMonth(entry.yearMonth), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(entry.title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                Text(entry.narrative, color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 7.dp))
+                Text(darkLineEvidenceLabel(entry), color = if (entry.evidenceQuality == "LOW") Gold else Color(0xFF2E7D58), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 9.dp))
+                Text(if (expanded) "收起暗线依据  ↑" else "查看暗线依据  ↓", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 11.dp))
+                if (expanded) {
+                    Text("沿着这条暗线发生了什么", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+                    Text(entry.changeFromPrevious, color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp))
+                    Text("为什么这样判断", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 15.dp))
+                    entry.findings.take(4).forEach { finding ->
+                        TimelineReason(finding.content, darkLineReasonNote(finding))
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun darkLineEvidenceLabel(entry: TimelineDarkLineEntry): String = when (entry.evidenceQuality) {
+    "HIGH" -> "${entry.evidenceCount} 条暗线依据 · 较丰富"
+    "MEDIUM" -> "${entry.evidenceCount} 条暗线依据 · 正在丰富"
+    else -> "${entry.evidenceCount} 条暗线依据 · 谨慎记录"
+}
+
+internal fun darkLineReasonNote(finding: TimelineDarkLineFinding): String = when (finding.layer) {
+    "INFERENCE" -> "这是这条暗线基于现有记录形成的谨慎解释，不是对你的定论。"
+    else -> finding.evidence.firstOrNull()?.let { listOf(it.date, it.source).filter(String::isNotBlank).joinToString(" · ") }
+        .orEmpty().ifBlank { "来自这个月份留下的原始记录。" }
 }
 
 @Composable

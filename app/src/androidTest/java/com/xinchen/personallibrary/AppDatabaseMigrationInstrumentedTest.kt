@@ -90,4 +90,36 @@ class AppDatabaseMigrationInstrumentedTest {
             }
         }
     }
+
+    @Test
+    fun migration13To14PreservesMonthlyTimelineAndCreatesDarkLineRooms() {
+        val timelineDatabase = "migration-13-14-test"
+        helper.createDatabase(timelineDatabase, 13).apply {
+            execSQL(
+                "INSERT INTO timeline_periods (id, startAt, endAt, title, dominantState, summary, confidence, topics, generatedAt, userNarrative, changeFromPrevious, yearMonth, coreTopic, secondaryTopics, evidenceQuality, evidenceCount) VALUES ('month:2026-08', 1, 2, '安排自己的节奏', '自我成长', '开始主动安排休息。', 0.8, '自我成长|情绪', 3, '八月小传。', '这是起点。', '2026-08', '自我成长', '情绪', 'MEDIUM', 3)",
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(timelineDatabase, 14, true, AppDatabase.MIGRATION_13_14).use { db ->
+            db.query("SELECT title, yearMonth, coreTopic FROM timeline_periods WHERE id = 'month:2026-08'").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("安排自己的节奏", cursor.getString(0))
+                assertEquals("2026-08", cursor.getString(1))
+                assertEquals("自我成长", cursor.getString(2))
+            }
+            db.query("SELECT COUNT(*) FROM timeline_dark_line_entries").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+            db.query("SELECT COUNT(*) FROM timeline_dark_line_findings").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+            db.query("SELECT COUNT(*) FROM timeline_dark_line_evidence").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
 }

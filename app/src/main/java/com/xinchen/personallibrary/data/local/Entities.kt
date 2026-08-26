@@ -260,6 +260,36 @@ data class TimelineFindingEntity(
 @Entity(tableName = "timeline_evidence", primaryKeys = ["findingId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
 data class TimelineEvidenceEntity(val findingId: String, val evidenceChunkId: Long)
 
+@Entity(
+    tableName = "timeline_dark_line_entries",
+    indices = [Index("lineId"), Index("yearMonth"), Index(value = ["lineId", "yearMonth"], unique = true)],
+)
+data class TimelineDarkLineEntryEntity(
+    @PrimaryKey val id: String,
+    val lineId: String,
+    val yearMonth: String,
+    val title: String,
+    val narrative: String,
+    val changeFromPrevious: String,
+    val confidence: Float,
+    val evidenceQuality: String,
+    val evidenceCount: Int,
+    val generatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "timeline_dark_line_findings", indices = [Index("entryId"), Index("layer")])
+data class TimelineDarkLineFindingEntity(
+    @PrimaryKey val id: String,
+    val entryId: String,
+    val layer: String,
+    val content: String,
+    val status: String,
+    val confidence: Float,
+)
+
+@Entity(tableName = "timeline_dark_line_evidence", primaryKeys = ["findingId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
+data class TimelineDarkLineEvidenceEntity(val findingId: String, val evidenceChunkId: Long)
+
 @Entity(tableName = "recommendation_batches", indices = [Index("surface"), Index("expiresAt")])
 data class RecommendationBatchEntity(
     @PrimaryKey val id: String,
@@ -323,6 +353,15 @@ data class RecommendationFeedbackEntity(
 )
 
 data class TimelineEvidenceView(
+    val findingId: String,
+    val evidenceChunkId: Long,
+    val content: String,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val createdAt: Long,
+)
+
+data class TimelineDarkLineEvidenceView(
     val findingId: String,
     val evidenceChunkId: Long,
     val content: String,

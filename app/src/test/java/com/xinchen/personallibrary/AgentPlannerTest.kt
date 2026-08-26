@@ -37,6 +37,11 @@ class AgentPlannerTest {
         AgentPlanner.plan("帮我重新生成时间轴")!!.calls.single().toolId,
     )
 
+    @Test fun plansDarkLineReadAndRefreshThroughTimelineTools() {
+        assertEquals("get_timeline", AgentPlanner.plan("我的五条暗线是什么")!!.calls.single().toolId)
+        assertEquals("generate_timeline", AgentPlanner.plan("重新生成暗线")!!.calls.single().toolId)
+    }
+
     @Test fun plansModelSwitch() = assertEquals(
         "switch_ai_model",
         AgentPlanner.plan("切换到 DeepSeek")!!.calls.single().toolId,

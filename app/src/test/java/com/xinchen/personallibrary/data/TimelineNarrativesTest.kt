@@ -35,6 +35,16 @@ class TimelineNarrativesTest {
         assertTrue(TimelineNarratives.reasonNote(finding).contains("不是对你的定论"))
     }
 
+    @Test
+    fun darkLineCatalogKeepsExactlyFiveIndependentRooms() {
+        assertEquals(
+            listOf("SELF_DIRECTION", "EMOTION_REGULATION", "VALUE_ORDER", "RELATION_BOUNDARY", "ACTION_CREATION"),
+            TimelineDarkLineCatalog.all.map(TimelineDarkLine::id),
+        )
+        assertEquals(5, TimelineDarkLineCatalog.ids.size)
+        assertFalse(TimelineDarkLineCatalog.all.any { it.title in setOf("阅读", "工作") })
+    }
+
     private fun period(
         id: String = "period",
         start: String = "2026-01-01",

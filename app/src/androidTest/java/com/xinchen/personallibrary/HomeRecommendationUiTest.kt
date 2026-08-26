@@ -1,5 +1,9 @@
 package com.xinchen.personallibrary
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,7 +21,11 @@ import com.xinchen.personallibrary.ui.ReaderScreen
 import com.xinchen.personallibrary.ui.RelatedBookCard
 import com.xinchen.personallibrary.ui.TimelineOverview
 import com.xinchen.personallibrary.ui.TopicTimelineAnalysis
+import com.xinchen.personallibrary.ui.DarkLineGallery
 import com.xinchen.personallibrary.ui.SettingsScreen
+import com.xinchen.personallibrary.data.TimelineDarkLineCatalog
+import com.xinchen.personallibrary.data.TimelineDarkLineEntry
+import com.xinchen.personallibrary.data.TimelineDarkLineFinding
 import com.xinchen.personallibrary.data.TimelineEvidence
 import com.xinchen.personallibrary.data.TimelineFinding
 import com.xinchen.personallibrary.data.TimelinePeriod
@@ -263,6 +271,44 @@ class HomeRecommendationUiTest {
         composeRule.onAllNodesWithText("查看本月变化的原因  ↓")[0].performClick()
         composeRule.onNodeWithText("你明确写下，关系中的承诺不应取消个人边界。").fetchSemanticsNode()
         composeRule.onAllNodesWithText("AI 推理层", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun darkLineGalleryKeepsFiveRoomsAndShowsMonthlyEvidence() {
+        val evidence = TimelineEvidence(7, "我主动为休息保留两个晚上。", "stage3 acceptance", "2026-08-25")
+        val selfEntry = TimelineDarkLineEntry(
+            "entry:self", "SELF_DIRECTION", "2026-08", "把休息纳入自己的选择",
+            "你主动为休息保留时间，开始自己安排投入与恢复的节奏。", "这是这条暗线当前可辨认的起点。",
+            .8f, "LOW", 1,
+            listOf(TimelineDarkLineFinding("finding:self", "OPINION", "你主动为休息保留了两个晚上。", "CONFIRMED", .9f, listOf(evidence))),
+        )
+        val valueEntry = TimelineDarkLineEntry(
+            "entry:value", "VALUE_ORDER", "2026-08", "重新排列投入与恢复",
+            "同一项安排也显示，你开始把恢复精力放进自己的价值排序。", "这是这条暗线当前可辨认的起点。",
+            .7f, "LOW", 1,
+            listOf(TimelineDarkLineFinding("finding:value", "INFERENCE", "你可能正在重新权衡持续投入与恢复精力。", "PENDING", .7f, listOf(evidence))),
+        )
+        val lines = TimelineDarkLineCatalog.all.map { line ->
+            line.copy(entries = when (line.id) {
+                "SELF_DIRECTION" -> listOf(selfEntry)
+                "VALUE_ORDER" -> listOf(valueEntry)
+                else -> emptyList()
+            })
+        }
+        composeRule.setContent { XinchenTheme { Column(Modifier.verticalScroll(rememberScrollState())) { DarkLineGallery(lines) } } }
+
+        composeRule.onNodeWithText("细流长廊").assertIsDisplayed()
+        composeRule.onNodeWithText("自我主导").assertIsDisplayed()
+        composeRule.onNodeWithText("情绪调节").assertIsDisplayed()
+        composeRule.onNodeWithText("价值秩序").assertIsDisplayed()
+        composeRule.onNodeWithText("关系边界").assertIsDisplayed()
+        composeRule.onNodeWithText("行动与创造").assertIsDisplayed()
+        composeRule.onNodeWithText("把休息纳入自己的选择").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看暗线依据  ↓").performClick()
+        composeRule.onNodeWithText("2026-08-25 · stage3 acceptance").assertIsDisplayed()
+        composeRule.onNodeWithText("价值秩序").performScrollTo().performClick()
+        composeRule.onNodeWithText("重新排列投入与恢复").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 条暗线依据 · 谨慎记录").assertIsDisplayed()
     }
 
     @Test

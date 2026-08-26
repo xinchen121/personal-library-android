@@ -256,6 +256,18 @@ interface LibraryDao {
     @Query("SELECT t.findingId, e.id AS evidenceChunkId, e.content, e.bookTitle, e.chapterTitle, e.createdAt FROM timeline_evidence t JOIN evidence_chunks e ON e.id = t.evidenceChunkId")
     fun observeTimelineEvidence(): Flow<List<TimelineEvidenceView>>
 
+    @Query("SELECT * FROM timeline_dark_line_entries ORDER BY lineId, yearMonth")
+    fun observeTimelineDarkLineEntries(): Flow<List<TimelineDarkLineEntryEntity>>
+
+    @Query("SELECT * FROM timeline_dark_line_entries ORDER BY yearMonth DESC, lineId LIMIT :limit")
+    suspend fun getRecentTimelineDarkLineEntries(limit: Int = 20): List<TimelineDarkLineEntryEntity>
+
+    @Query("SELECT * FROM timeline_dark_line_findings")
+    fun observeTimelineDarkLineFindings(): Flow<List<TimelineDarkLineFindingEntity>>
+
+    @Query("SELECT t.findingId, e.id AS evidenceChunkId, e.content, e.bookTitle, e.chapterTitle, e.createdAt FROM timeline_dark_line_evidence t JOIN evidence_chunks e ON e.id = t.evidenceChunkId")
+    fun observeTimelineDarkLineEvidence(): Flow<List<TimelineDarkLineEvidenceView>>
+
     @Query("SELECT COUNT(*) FROM timeline_periods")
     suspend fun getTimelinePeriodCount(): Int
 
@@ -291,6 +303,34 @@ interface LibraryDao {
         if (periods.isNotEmpty()) insertTimelinePeriods(periods)
         if (findings.isNotEmpty()) insertTimelineFindings(findings)
         if (evidence.isNotEmpty()) insertTimelineEvidence(evidence)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelineDarkLineEntries(items: List<TimelineDarkLineEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelineDarkLineFindings(items: List<TimelineDarkLineFindingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimelineDarkLineEvidence(items: List<TimelineDarkLineEvidenceEntity>)
+
+    @Query("DELETE FROM timeline_dark_line_evidence")
+    suspend fun clearTimelineDarkLineEvidence()
+
+    @Query("DELETE FROM timeline_dark_line_findings")
+    suspend fun clearTimelineDarkLineFindings()
+
+    @Query("DELETE FROM timeline_dark_line_entries")
+    suspend fun clearTimelineDarkLineEntries()
+
+    @Transaction
+    suspend fun replaceTimelineDarkLines(entries: List<TimelineDarkLineEntryEntity>, findings: List<TimelineDarkLineFindingEntity>, evidence: List<TimelineDarkLineEvidenceEntity>) {
+        clearTimelineDarkLineEvidence()
+        clearTimelineDarkLineFindings()
+        clearTimelineDarkLineEntries()
+        if (entries.isNotEmpty()) insertTimelineDarkLineEntries(entries)
+        if (findings.isNotEmpty()) insertTimelineDarkLineFindings(findings)
+        if (evidence.isNotEmpty()) insertTimelineDarkLineEvidence(evidence)
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
