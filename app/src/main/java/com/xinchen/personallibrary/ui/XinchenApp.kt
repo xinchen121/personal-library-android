@@ -677,9 +677,19 @@ internal fun monthEvidenceLabel(period: TimelinePeriod): String = when (period.e
 
 @Composable
 internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = null, loading: Boolean = false, onRefresh: () -> Unit = {}) {
-    var selectedLineId by rememberSaveable { mutableStateOf("SELF_DIRECTION") }
+    var selectedLineId by rememberSaveable { mutableStateOf("") }
+    var selectionWasManual by rememberSaveable { mutableStateOf(false) }
     var expandedEntryId by rememberSaveable(selectedLineId) { mutableStateOf<String?>(null) }
-    val selectedLine = lines.firstOrNull { it.id == selectedLineId } ?: lines.firstOrNull()
+    val firstPopulatedLine = lines.firstOrNull { it.entries.isNotEmpty() }
+    val selectedLine = lines.firstOrNull { it.id == selectedLineId }
+        ?: firstPopulatedLine
+        ?: lines.firstOrNull()
+
+    LaunchedEffect(lines, selectionWasManual) {
+        if (!selectionWasManual) {
+            selectedLineId = firstPopulatedLine?.id ?: selectedLineId.ifBlank { "SELF_DIRECTION" }
+        }
+    }
 
     Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(18.dp)) {
@@ -703,7 +713,10 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = nu
     lines.forEach { line ->
         val selected = line.id == selectedLine?.id
         Card(
-            Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable { selectedLineId = line.id },
+            Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable {
+                selectionWasManual = true
+                selectedLineId = line.id
+            },
             shape = RoundedCornerShape(17.dp),
             colors = CardDefaults.cardColors(containerColor = if (selected) Ink else Color.White),
         ) {
@@ -716,13 +729,34 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = nu
     }
 
     selectedLine?.let { line ->
+        val otherPopulatedLine = lines.firstOrNull { it.id != line.id && it.entries.isNotEmpty() }
         SectionTitle("${line.title} · 独立阅览室")
         Text(line.description, color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(bottom = 13.dp))
         if (line.entries.isEmpty()) {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(17.dp)) {
                     Text("这条暗线还没有足够证据", color = Ink, fontWeight = FontWeight.Bold)
-                    Text("长廊不会为了填满月份而编造内容。继续记录后，有依据的月份会从这里开始生长。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+                    Text(
+                        if (otherPopulatedLine == null) "五条暗线目前都没有形成可验证的月度记录。长廊不会为了填满月份而编造内容。"
+                        else "只有当前的“${line.title}”还没有记录；“${otherPopulatedLine.title}”等暗线已经有可阅读的月份。",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                        modifier = Modifier.padding(top = 7.dp),
+                    )
+                    if (otherPopulatedLine != null) {
+                        Button(
+                            onClick = {
+                                selectionWasManual = true
+                                selectedLineId = otherPopulatedLine.id
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Ink),
+                        ) {
+                            Text("查看已有记录：${otherPopulatedLine.title}")
+                        }
+                    }
                 }
             }
         } else {

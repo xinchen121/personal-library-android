@@ -312,6 +312,26 @@ class HomeRecommendationUiTest {
     }
 
     @Test
+    fun darkLineGalleryOpensTheFirstRoomWithEvidenceAndLinksFromAnEmptyRoom() {
+        val emotionEntry = TimelineDarkLineEntry(
+            "entry:emotion", "EMOTION_REGULATION", "2026-08", "看见担心而不被它牵走",
+            "你辨认出了对失去动力的担心，也保留了休息安排。", "这是这条暗线当前可辨认的起点。",
+            .8f, "LOW", 1,
+            listOf(TimelineDarkLineFinding("finding:emotion", "OPINION", "你写下了对失去动力的担心。", "CONFIRMED", .9f, emptyList())),
+        )
+        val lines = TimelineDarkLineCatalog.all.map { line ->
+            line.copy(entries = if (line.id == "EMOTION_REGULATION") listOf(emotionEntry) else emptyList())
+        }
+        composeRule.setContent { XinchenTheme { Column(Modifier.verticalScroll(rememberScrollState())) { DarkLineGallery(lines) } } }
+
+        composeRule.onNodeWithText("看见担心而不被它牵走").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("自我主导").performScrollTo().performClick()
+        composeRule.onNodeWithText("只有当前的“自我主导”还没有记录；“情绪调节”等暗线已经有可阅读的月份。").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看已有记录：情绪调节").performClick()
+        composeRule.onNodeWithText("看见担心而不被它牵走").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun darkLineGalleryShowsEvidenceRejectionAndOffersRetry() {
         composeRule.setContent {
             XinchenTheme {
