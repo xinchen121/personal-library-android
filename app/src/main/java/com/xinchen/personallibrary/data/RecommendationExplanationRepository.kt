@@ -115,7 +115,7 @@ class RecommendationExplanationRepository(
     private suspend fun postJson(url: String, authorization: String?, payload: JSONObject): JSONObject {
         val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
         val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()
-        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI Worker 返回了无法解析的推荐说明（HTTP ${http.code()}）") }
+        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI 服务返回了无法解析的推荐说明（HTTP ${http.code()}）") }
         if (!http.isSuccessful) error(response.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "推荐说明请求失败（HTTP ${http.code()}）" })
         return response
     }

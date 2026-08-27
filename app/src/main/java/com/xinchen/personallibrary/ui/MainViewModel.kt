@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xinchen.personallibrary.data.LibraryRepository
-import com.xinchen.personallibrary.data.EmbeddingRepository
 import com.xinchen.personallibrary.data.EmbeddingSettingsStore
 import com.xinchen.personallibrary.data.EmbeddedModelInstaller
 import com.xinchen.personallibrary.data.AiModels
@@ -42,11 +41,9 @@ import com.xinchen.personallibrary.data.local.BookEntity
 import com.xinchen.personallibrary.data.local.MessageCitationEntity
 import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
 import com.xinchen.personallibrary.data.local.AnswerSectionCitationEntity
-import com.xinchen.personallibrary.data.remote.EmbeddingGateway
 import com.xinchen.personallibrary.data.remote.WeReadGateway
 import com.xinchen.personallibrary.data.remote.AiGateway
 import com.xinchen.personallibrary.data.security.ApiKeyStore
-import com.xinchen.personallibrary.BuildConfig
 import java.time.Instant
 import android.net.Uri
 import android.util.Log
@@ -83,7 +80,7 @@ data class MainUiState(
     val highlights: List<Highlight> = emptyList(), val reflections: List<Reflection> = emptyList(), val isLoadingBook: Boolean = false,
     val libraryHighlights: List<Highlight> = emptyList(), val libraryReflections: List<Reflection> = emptyList(),
     val analysisChunkCount: Int = 0, val analysisResults: List<AnalysisHit> = emptyList(), val isIndexing: Boolean = false,
-    val embeddedChunkCount: Int = 0, val workerUrl: String = "", val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
+    val embeddedChunkCount: Int = 0, val selectedAiModelId: String = AiModels.DEFAULT_ID, val isEmbedding: Boolean = false,
     val hasLocalEmbeddingModel: Boolean = false, val hasLocalTokenizer: Boolean = false,
     val aiAnswer: String? = null, val answerUncertainty: String? = null, val answerMode: String = "DIRECT", val isAnswering: Boolean = false, val activeToolName: String? = null,
     val aiError: String? = null,
@@ -105,26 +102,25 @@ data class MainUiState(
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.get(application).libraryDao()
+    private val apiKeyStore = ApiKeyStore(application)
+    private val aiGateway = AiGateway.create(apiKeyStore::getAiProviderKey)
     private val repository = LibraryRepository(dao, WeReadGateway.create())
-    private val embeddingRepository = EmbeddingRepository(dao, EmbeddingGateway.create())
     private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
-    private val profileRepository = ProfileRepository(dao, AiGateway.create())
-    private val agentRepository = AgentRepository(AiGateway.create())
+    private val profileRepository = ProfileRepository(dao, aiGateway)
+    private val agentRepository = AgentRepository(aiGateway)
     private val citationRepository = CitationRepository(dao)
-    private val timelineRepository = TimelineRepository(dao, AiGateway.create())
+    private val timelineRepository = TimelineRepository(dao, aiGateway)
     private val bookContextSearchRepository = BookContextSearchRepository(dao, localEmbeddingRepository)
     private val localToolExecutor = LocalToolExecutor(dao, ::executeScopedBookSearch)
     private val recommendationRepository = RecommendationRepository(dao)
-    private val recommendationExplanationRepository = RecommendationExplanationRepository(dao, AiGateway.create())
+    private val recommendationExplanationRepository = RecommendationExplanationRepository(dao, aiGateway)
     private val bookRelationRepository = BookRelationRepository(dao)
     private var bookRelationJob: Job? = null
     private val embeddingSettings = EmbeddingSettingsStore(application)
     private val embeddedModelInstaller = EmbeddedModelInstaller(application)
-    private val apiKeyStore = ApiKeyStore(application)
     private val userSettings = UserSettingsStore(application)
     private val _uiState = MutableStateFlow(MainUiState(
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
-        workerUrl = embeddingSettings.getWorkerUrl(),
         selectedAiModelId = embeddingSettings.getAiModelId(),
         hasAiApiKey = apiKeyStore.hasAiProviderKey(embeddingSettings.getAiModelId()),
         hasLocalEmbeddingModel = File(embeddingSettings.getModelPath()).isFile,
@@ -134,13 +130,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
-        // 朋友测试版的访问令牌由私有构建配置提供。每次启动都与构建值同步，
-        // 避免 Cloudflare 轮换令牌后，升级安装仍继续使用 SharedPreferences 中的旧值。
-        if (BuildConfig.FRIEND_APP_AUTH_TOKEN.length >= 24 &&
-            apiKeyStore.getAiWorkerToken() != BuildConfig.FRIEND_APP_AUTH_TOKEN
-        ) {
-            apiKeyStore.saveAiWorkerToken(BuildConfig.FRIEND_APP_AUTH_TOKEN)
-        }
         viewModelScope.launch {
             repository.restoreConversation()
         }
@@ -220,7 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { error -> message("内置模型安装失败：${error.message ?: "未知错误"}") }
             runCatching { repository.ensureAnalysisIndex() }
                 .onFailure { error -> message("索引检查失败：${error.message ?: "未知错误"}") }
-            if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = false, notify = false)
+            if (aiServiceUrl().isNotBlank()) generateTimeline(force = false, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
         }
     }
@@ -230,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.addThought(content.trim(), source.ifBlank { "随想" }, mood)
             message("已保存到本地数据库")
-            if (embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = true, notify = false)
+            if (aiServiceUrl().isNotBlank()) generateTimeline(force = true, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer && !_uiState.value.isEmbedding) generateEmbeddings()
         }
     }
@@ -266,8 +255,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cards = recommendationRepository.refreshHome(force = force)
         if (cards.isEmpty()) return
         recommendationExplanationRepository.enrich(
-            embeddingSettings.getWorkerUrl(),
-            workerAuthorization(),
+            aiServiceUrl(),
+            directAuthorization(),
             selectedModelId(),
             cards,
         )
@@ -357,11 +346,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             saveMessage = "同步完成：${result.bookCount} 本书、${result.highlightCount} 条划线、${result.reflectionCount} 个想法",
                         )
                     }
-                    val workerUrl = embeddingSettings.getWorkerUrl()
+                    val workerUrl = aiServiceUrl()
                     if (workerUrl.isBlank()) {
                         if (canEmbedLocally) generateEmbeddings()
                     } else launch {
-                        runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
+                        runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
                         generateTimeline(force = true, notify = false)
                         if (canEmbedLocally) generateEmbeddings()
                     }
@@ -386,17 +375,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val results = repository.searchAnalysis(query).map { AnalysisHit("EVIDENCE", "CONFIRMED", it.bookTitle, it.chapterTitle, it.content) }
             _uiState.update { it.copy(analysisResults = results, saveMessage = if (results.isEmpty()) "没有找到包含“$query”的原文" else null) }
         }
-    }
-
-    fun saveWorkerUrl(url: String) {
-        embeddingSettings.saveWorkerUrl(url)
-        _uiState.update { it.copy(workerUrl = embeddingSettings.getWorkerUrl(), saveMessage = "Embedding 服务地址已保存") }
-    }
-
-    fun saveAiConnection(url: String, token: String) {
-        embeddingSettings.saveWorkerUrl(url)
-        apiKeyStore.saveAiWorkerToken(token)
-        _uiState.update { it.copy(workerUrl = embeddingSettings.getWorkerUrl(), saveMessage = "AI服务连接已安全保存") }
     }
 
     fun selectAiModel(modelId: String) {
@@ -428,7 +406,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun selectedModelId(): String = embeddingSettings.getAiModelId()
 
-    private fun workerAuthorization(): String? = apiKeyStore.getAiWorkerToken()?.let { "Bearer $it" }
+    private fun aiServiceUrl(): String = AiGateway.DIRECT_BASE_URL.takeIf { apiKeyStore.hasAiProviderKey(selectedModelId()) }.orEmpty()
+
+    // DirectAiGateway reads the encrypted provider key itself. Keeping credentials out of HTTP headers
+    // here prevents the key from reaching an old Worker URL by accident.
+    private fun directAuthorization(): String? = null
 
     private fun currentAgentBookContext(): AgentBookContext? {
         val state = _uiState.value
@@ -535,12 +517,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeGeneralModel(query: String, reason: String) {
-        val workerUrl = embeddingSettings.getWorkerUrl()
-        if (workerUrl.isBlank()) return message("AI Worker 尚未配置")
+        val workerUrl = aiServiceUrl()
+        if (workerUrl.isBlank()) return message("请先在设置中填写当前模型的 API Key")
         viewModelScope.launch {
             val steps = listOf(AgentStepTrace(1, AgentAction.ANSWER_GENERAL.name, reason))
             _uiState.update { it.copy(isAnswering = true, activeToolName = "正在生成通用回答", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = steps, sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
-            runCatching { agentRepository.generalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query) }
+            runCatching { agentRepository.generalAnswer(workerUrl, directAuthorization(), selectedModelId(), query) }
                 .onSuccess { finishAgentAnswer(query, it, emptyList(), emptyList(), steps) }
                 .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "通用模型回答失败") } }
         }
@@ -576,16 +558,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         launch { persistLocalResponse(query, response, hit) }
                         return@onSuccess
                     }
-                    val workerUrl = embeddingSettings.getWorkerUrl()
+                    val workerUrl = aiServiceUrl()
                     if (workerUrl.isBlank()) {
                         val selected = RetrievalPolicy.fallbackSelection(candidates)
                         updateRetrievalTrace(results, selected)
                         _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
                     } else {
                         runCatching {
-                            val selected = profileRepository.rerank(workerUrl, query, candidates, workerAuthorization(), selectedModelId())
+                            val selected = profileRepository.rerank(workerUrl, query, candidates, directAuthorization(), selectedModelId())
                             updateRetrievalTrace(results, selected)
-                            selected to profileRepository.answer(workerUrl, query, selected, workerAuthorization(), selectedModelId())
+                            selected to profileRepository.answer(workerUrl, query, selected, directAuthorization(), selectedModelId())
                         }
                             .onSuccess { answer ->
                                 val (selected, groundedAnswer) = answer
@@ -608,7 +590,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, sections, sectionLinks, now)
                                 launch {
-                                    runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
+                                    runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
                                     generateTimeline(force = true, notify = false)
                                     generateEmbeddings()
                                 }
@@ -627,7 +609,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeDynamicAgent(query: String) {
-        val workerUrl = embeddingSettings.getWorkerUrl()
+        val workerUrl = aiServiceUrl()
         if (workerUrl.isBlank()) {
             if (_uiState.value.aiContextBook != null) executeScopedBookSearchDirect(query) else executePersonalRag(query)
             return
@@ -642,7 +624,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repeat(3) { index ->
                     _uiState.update { it.copy(activeToolName = "正在规划第 ${index + 1} 步") }
                     val contextBook = _uiState.value.aiContextBook
-                    val decision = agentRepository.nextStep(workerUrl, workerAuthorization(), selectedModelId(), query, observations, currentAgentBookContext())
+                    val decision = agentRepository.nextStep(workerUrl, directAuthorization(), selectedModelId(), query, observations, currentAgentBookContext())
                     agentTraces += AgentStepTrace(index + 1, decision.action.name, decision.reason, decision.toolId.ifBlank { null })
                     _uiState.update { it.copy(agentTrace = agentTraces.toList()) }
                     when (decision.action) {
@@ -654,7 +636,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             val signature = "${decision.toolId}:$callQuery:${callArguments["currentBookId"].orEmpty()}"
                             if (!executedCalls.add(signature)) {
-                                val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                                val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
                                 finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
                                 return@launch
                             }
@@ -677,7 +659,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             val signature = "search_book_context:$query:${contextBook.id}"
                             if (!executedCalls.add(signature)) {
-                                val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                                val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
                                 finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
                                 return@launch
                             }
@@ -691,14 +673,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         AgentAction.ANSWER_GENERAL -> {
                             _uiState.update { it.copy(activeToolName = "正在生成通用回答") }
-                            val answer = agentRepository.generalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query)
+                            val answer = agentRepository.generalAnswer(workerUrl, directAuthorization(), selectedModelId(), query)
                             finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
                             return@launch
                         }
                         AgentAction.ANSWER_FROM_TOOLS -> {
                             require(observations.isNotEmpty()) { "尚无工具结果可供整理" }
                             _uiState.update { it.copy(activeToolName = "正在整理工具结果") }
-                            val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                            val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
                             finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
                             return@launch
                         }
@@ -711,7 +693,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (observations.isNotEmpty()) {
-                    val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
                     finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
                 } else error("Planner 未能在三步内完成任务")
             }.onFailure { error ->
@@ -731,7 +713,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val evidence = observations.flatMap(AgentObservation::evidence).distinctBy(ToolEvidence::ownerId)
         persistStructuredAgentResponse(query, answer, evidence)
         _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty.takeIf(String::isNotBlank), answerMode = answer.responseMode, aiError = null, toolTrace = tools, agentTrace = steps) }
-        if (observations.isNotEmpty() && embeddingSettings.getWorkerUrl().isNotBlank()) generateTimeline(force = true, notify = false)
+        if (observations.isNotEmpty() && aiServiceUrl().isNotBlank()) generateTimeline(force = true, notify = false)
     }
 
     private fun executeToolPlan(query: String) {
@@ -762,10 +744,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val evidence = results.flatMap { it.evidence }.distinctBy { it.ownerId }
                 if (plan.useModelAfterTools) {
-                    val workerUrl = embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank) ?: error("AI Worker 尚未配置，无法整理这次工具结果")
+                    val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key，才能整理这次工具结果")
                     _uiState.update { it.copy(activeToolName = "正在根据本地证据组织回答", toolTrace = traces) }
                     val observations = results.map { AgentObservation(it.toolId, it.content, it.evidence) }
-                    val answer = agentRepository.finalAnswer(workerUrl, workerAuthorization(), selectedModelId(), query, observations)
+                    val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
                     finishAgentAnswer(
                         query,
                         answer,
@@ -789,21 +771,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "sync_weread" -> {
             val key = apiKeyStore.getWeReadKey() ?: error("请先在设置中连接微信读书")
             val result = repository.syncWeRead(key)
-            embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank)?.let { workerUrl ->
-                runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
-                runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId()) }
+            aiServiceUrl().takeIf(String::isNotBlank)?.let { workerUrl ->
+                runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
+                runCatching { timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
             }
             ToolExecutionResult(call.toolId, "微信读书同步完成：${result.bookCount} 本书、${result.highlightCount} 条划线、${result.reflectionCount} 个想法。", changedState = true)
         }
         "update_long_term_profile" -> {
-            val workerUrl = embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank) ?: error("AI Worker 尚未配置")
-            val count = profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
+            val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key")
+            val count = profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
             ToolExecutionResult(call.toolId, if (count > 0) "长期画像已根据 $count 条新增或变化的个人证据更新。" else "长期画像已经是最新状态。", changedState = count > 0)
         }
         "generate_timeline" -> {
-            val workerUrl = embeddingSettings.getWorkerUrl().takeIf(String::isNotBlank) ?: error("AI Worker 尚未配置")
-            profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
-            val result = timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId())
+            val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key")
+            profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
+            val result = timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId())
             _uiState.update { it.copy(timelineDarkLineNotice = result.darkLineNotice()) }
             ToolExecutionResult(call.toolId, result.timelineMessage(), changedState = result.monthlyPeriodsGenerated > 0 || result.darkLineEntries > 0)
         }
@@ -880,11 +862,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { summary ->
                     _uiState.update { it.copy(aiAnswer = null, aiError = null, retrievalTrace = emptyList(), toolTrace = emptyList(), saveMessage = if (summary == null) "当前没有需要沉淀的对话" else "本轮对话已沉淀到知识库") }
                     if (summary != null) {
-                        val workerUrl = embeddingSettings.getWorkerUrl()
+                        val workerUrl = aiServiceUrl()
                         if (workerUrl.isNotBlank()) {
-                            runCatching { profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId()) }
+                            runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
                                 .onFailure { error -> Log.e("XinchenProfile", "Profile refresh after conversation failed", error) }
-                            runCatching { timelineRepository.generate(workerUrl, workerAuthorization(), true, selectedModelId()) }
+                            runCatching { timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
                                 .onFailure { error -> Log.e("XinchenTimeline", "Timeline refresh after conversation failed", error) }
                         }
                         generateEmbeddings()
@@ -907,13 +889,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshTimeline() = generateTimeline(force = true, notify = true)
 
     private fun generateTimeline(force: Boolean, notify: Boolean) {
-        val workerUrl = embeddingSettings.getWorkerUrl()
-        if (workerUrl.isBlank() || _uiState.value.isTimelineLoading) return
+        val workerUrl = aiServiceUrl()
+        if (workerUrl.isBlank()) {
+            if (notify) _uiState.update { it.copy(timelineDarkLineNotice = "请先在设置中填写当前模型的 API Key，再生成细流长廊。") }
+            return
+        }
+        if (_uiState.value.isTimelineLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isTimelineLoading = true) }
             runCatching {
-                profileRepository.updateProfile(workerUrl, workerAuthorization(), selectedModelId())
-                timelineRepository.generate(workerUrl, workerAuthorization(), force, selectedModelId())
+                profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
+                timelineRepository.generate(workerUrl, directAuthorization(), force, selectedModelId())
             }
                 .onSuccess { result ->
                     _uiState.update {

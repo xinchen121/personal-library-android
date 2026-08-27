@@ -582,7 +582,7 @@ class TimelineRepository(
         val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
         val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()
         if (allowNotFound && http.code() == 404) return null
-        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI Worker 返回了无法解析的时间轴响应（HTTP ${http.code()}）") }
+        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI 服务返回了无法解析的时间轴响应（HTTP ${http.code()}）") }
         if (!http.isSuccessful) error(response.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "时间轴请求失败（HTTP ${http.code()}）" })
         return response
     }

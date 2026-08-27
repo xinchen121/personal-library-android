@@ -189,7 +189,7 @@ object ToolKnowledgeCatalog {
 输入：用户问题和候选证据。
 输出：最多十二条经过筛选的证据。
 副作用：无，只读。
-限制：需要连接已配置模型的 AI Worker；失败时使用本地规则排序。""",
+限制：需要在设置中填写当前模型的 API Key；失败时使用本地规则排序。""",
         ),
         ToolKnowledge(
             id = "answer_with_citations",

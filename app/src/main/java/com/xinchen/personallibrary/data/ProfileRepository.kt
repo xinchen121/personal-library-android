@@ -91,7 +91,7 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
     }
 
     suspend fun answer(workerUrl: String, query: String, hits: List<LayeredSemanticHit>, authorization: String? = null, modelProvider: String = AiModels.DEFAULT_ID): GroundedAnswer {
-        require(workerUrl.isNotBlank()) { "AI Worker 尚未配置" }
+        require(workerUrl.isNotBlank()) { "请先在设置中填写当前模型的 API Key" }
         val history = dao.getRecentConversationMessages(40).reversed().map { ContextMessage(it.role, it.content) }
         val context = ContextAssembler.assemble(hits, history)
         val evidenceHits = context.evidence
@@ -163,13 +163,13 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
         val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
         val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()
         val response = runCatching { JSONObject(raw) }.getOrElse {
-            error("AI Worker 返回了无法解析的响应（HTTP ${http.code()}）")
+            error("AI 服务返回了无法解析的响应（HTTP ${http.code()}）")
         }
         if (!http.isSuccessful) {
             val message = response.optJSONObject("error")?.optString("message").orEmpty()
-            error(message.ifBlank { "AI Worker 请求失败（HTTP ${http.code()}）" })
+            error(message.ifBlank { "AI 服务请求失败（HTTP ${http.code()}）" })
         }
-        response.optJSONObject("error")?.let { error(it.optString("message", "AI Worker 处理失败")) }
+        response.optJSONObject("error")?.let { error(it.optString("message", "AI 服务处理失败")) }
         return response
     }
 

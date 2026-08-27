@@ -20,13 +20,6 @@ class ApiKeyStore(context: Context) {
         saveEncrypted(KEY_VALUE, KEY_IV, value.trim())
     }
 
-    fun saveAiWorkerToken(value: String) {
-        require(value.length >= 24) { "AI Worker 访问令牌至少需24个字符" }
-        saveEncrypted(AI_TOKEN_VALUE, AI_TOKEN_IV, value.trim())
-    }
-
-    fun getAiWorkerToken(): String? = getEncrypted(AI_TOKEN_VALUE, AI_TOKEN_IV)
-
     /**
      * 厂商密钥永远只在本机 Android Keystore 加密保存；providerId 必须来自内置模型表，
      * 避免把调用方传入的任意字符串变成偏好设置键名。
@@ -83,8 +76,6 @@ class ApiKeyStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_VALUE = "weread_key"
         const val KEY_IV = "weread_iv"
-        const val AI_TOKEN_VALUE = "ai_worker_token"
-        const val AI_TOKEN_IV = "ai_worker_token_iv"
         const val MIN_AI_KEY_LENGTH = 8
     }
 }

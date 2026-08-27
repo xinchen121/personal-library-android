@@ -1163,7 +1163,7 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
             Column(Modifier.padding(16.dp)) {
                 val model = AiModels.find(selectedModelId)
                 Text(if (hasAiApiKey) "${model.displayName} 已配置" else "尚未配置 ${model.displayName}", color = if (hasAiApiKey) Color(0xFF2E7D58) else Ink, fontWeight = FontWeight.Bold)
-                Text("填写当前模型的 API Key 并仅在本机加密保存。直连请求层启用后，AI 请求将直接发送给模型服务，不再经由个人 Worker。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("填写当前模型的 API Key 并仅在本机加密保存。AI 请求会由这台手机直接发送给模型服务，不再经由个人 Worker。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
                 if (!hasAiApiKey) {
                     OutlinedTextField(aiKey, { aiKey = it }, Modifier.fillMaxWidth().padding(top = 12.dp), label = { Text("${model.displayName} API Key") }, placeholder = { Text("请输入 API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(15.dp))
                     Button(onClick = { onSaveAiProviderKey(aiKey) }, enabled = aiKey.trim().length >= 8, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("保存 API Key") }

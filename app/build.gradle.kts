@@ -1,17 +1,8 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
-
-val privateLocalProperties = Properties().apply {
-    val trackedContents = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
-    if (!trackedContents.isNullOrBlank()) load(trackedContents.reader())
-}
-val friendWorkerToken = providers.gradleProperty("FRIEND_APP_AUTH_TOKEN").orNull
-    ?: privateLocalProperties.getProperty("FRIEND_APP_AUTH_TOKEN").orEmpty()
 
 configurations.configureEach {
     if (name.contains("AndroidTest", ignoreCase = true)) {
@@ -34,9 +25,6 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "DEFAULT_WORKER_URL", "\"https://xinchen-ai.haiyangwan2026.workers.dev\"")
-        buildConfigField("String", "FRIEND_APP_AUTH_TOKEN", "\"${friendWorkerToken.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

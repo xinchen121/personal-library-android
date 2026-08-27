@@ -124,9 +124,9 @@ class AgentRepository(private val gateway: AiGateway) {
     private suspend fun postJson(url: String, authorization: String?, payload: JSONObject): JSONObject {
         val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
         val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()
-        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI Worker 返回了无法解析的响应（HTTP ${http.code()}）") }
-        if (!http.isSuccessful) error(response.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "AI Worker 请求失败（HTTP ${http.code()}）" })
-        response.optJSONObject("error")?.let { error(it.optString("message", "AI Worker 处理失败")) }
+        val response = runCatching { JSONObject(raw) }.getOrElse { error("AI 服务返回了无法解析的响应（HTTP ${http.code()}）") }
+        if (!http.isSuccessful) error(response.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "AI 服务请求失败（HTTP ${http.code()}）" })
+        response.optJSONObject("error")?.let { error(it.optString("message", "AI 服务处理失败")) }
         return response
     }
 }
