@@ -156,7 +156,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.isSyncing, state.selectedAiModelId, state.displayName, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.selectedAiModelId, state.displayName, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::saveAiProviderKey, viewModel::clearAiProviderKey, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
         }
     }
 }
@@ -1131,9 +1131,10 @@ private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, on
 
 private fun profileStatus(status: String): String = when (status) { "CONFIRMED" -> "已确认"; "REJECTED" -> "已拒绝"; "SUPERSEDED" -> "已被新信息取代"; "EXPIRED" -> "可能已过时"; else -> "等待确认" }
 
-@Composable internal fun SettingsScreen(connected: Boolean, syncing: Boolean, selectedModelId: String, displayName: String, onSaveDisplayName: (String) -> Unit, onSelectModel: (String) -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
+@Composable internal fun SettingsScreen(connected: Boolean, hasAiApiKey: Boolean, syncing: Boolean, selectedModelId: String, displayName: String, onSaveDisplayName: (String) -> Unit, onSelectModel: (String) -> Unit, onSaveAiProviderKey: (String) -> Unit, onClearAiProviderKey: () -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
     var key by remember { mutableStateOf("") }
-    Page("数据与连接", "设置", "微信读书密钥只在本机加密保存，Git 和界面日志都不会记录。") {
+    var aiKey by remember(selectedModelId) { mutableStateOf("") }
+    Page("数据与连接", "设置", "你的密钥只在本机加密保存，Git 和界面日志都不会记录。") {
         SectionTitle("个人称呼")
         DisplayNameSettingsCard(displayName, onSaveDisplayName)
         SectionTitle("长期画像")
@@ -1155,7 +1156,21 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
                         }
                     }
                 }
-                Text("模型 API Key 只保存在 Cloudflare Secret，手机不会保存厂商密钥。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        }
+        SectionTitle("AI 直连")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(16.dp)) {
+                val model = AiModels.find(selectedModelId)
+                Text(if (hasAiApiKey) "${model.displayName} 已配置" else "尚未配置 ${model.displayName}", color = if (hasAiApiKey) Color(0xFF2E7D58) else Ink, fontWeight = FontWeight.Bold)
+                Text("填写当前模型的 API Key 并仅在本机加密保存。直连请求层启用后，AI 请求将直接发送给模型服务，不再经由个人 Worker。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+                if (!hasAiApiKey) {
+                    OutlinedTextField(aiKey, { aiKey = it }, Modifier.fillMaxWidth().padding(top = 12.dp), label = { Text("${model.displayName} API Key") }, placeholder = { Text("请输入 API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(15.dp))
+                    Button(onClick = { onSaveAiProviderKey(aiKey) }, enabled = aiKey.trim().length >= 8, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("保存 API Key") }
+                } else {
+                    Text("若切换模型，需要为新模型单独填写密钥。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp))
+                    Text("移除 API Key", color = Color(0xFF9B3F3F), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp).clickable(onClick = onClearAiProviderKey))
+                }
             }
         }
         SectionTitle("微信读书")

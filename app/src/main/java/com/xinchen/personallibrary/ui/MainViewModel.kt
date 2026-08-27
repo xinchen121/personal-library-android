@@ -100,7 +100,7 @@ data class MainUiState(
     val aiContextBook: Book? = null,
     val personalizationReady: Boolean = false,
     val displayName: String = "新晨",
-    val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val isSyncing: Boolean = false,
+    val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val hasAiApiKey: Boolean = false, val isSyncing: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -126,6 +126,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
         workerUrl = embeddingSettings.getWorkerUrl(),
         selectedAiModelId = embeddingSettings.getAiModelId(),
+        hasAiApiKey = apiKeyStore.hasAiProviderKey(embeddingSettings.getAiModelId()),
         hasLocalEmbeddingModel = File(embeddingSettings.getModelPath()).isFile,
         hasLocalTokenizer = File(embeddingSettings.getTokenizerPath()).isFile,
         displayName = userSettings.getDisplayName(),
@@ -369,7 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun disconnectWeRead() { apiKeyStore.clear(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
+    fun disconnectWeRead() { apiKeyStore.clearWeReadKey(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
     fun rebuildAnalysisIndex() {
         viewModelScope.launch {
             _uiState.update { it.copy(isIndexing = true) }
@@ -401,7 +402,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectAiModel(modelId: String) {
         embeddingSettings.saveAiModelId(modelId)
         val selected = AiModels.find(modelId)
-        _uiState.update { it.copy(selectedAiModelId = selected.id, saveMessage = "已切换到${selected.displayName}") }
+        _uiState.update {
+            it.copy(
+                selectedAiModelId = selected.id,
+                hasAiApiKey = apiKeyStore.hasAiProviderKey(selected.id),
+                saveMessage = "已切换到${selected.displayName}",
+            )
+        }
+    }
+
+    fun saveAiProviderKey(value: String) {
+        val provider = selectedModelId()
+        runCatching { apiKeyStore.saveAiProviderKey(provider, value) }
+            .onSuccess {
+                _uiState.update { it.copy(hasAiApiKey = true, saveMessage = "${AiModels.find(provider).displayName} API Key 已在本机加密保存") }
+            }
+            .onFailure { error -> _uiState.update { it.copy(saveMessage = error.message ?: "API Key 保存失败") } }
+    }
+
+    fun clearAiProviderKey() {
+        val provider = selectedModelId()
+        apiKeyStore.clearAiProviderKey(provider)
+        _uiState.update { it.copy(hasAiApiKey = false, saveMessage = "已移除 ${AiModels.find(provider).displayName} API Key") }
     }
 
     private fun selectedModelId(): String = embeddingSettings.getAiModelId()

@@ -356,11 +356,14 @@ class HomeRecommendationUiTest {
             XinchenTheme {
                 SettingsScreen(
                     connected = false,
+                    hasAiApiKey = false,
                     syncing = false,
                     selectedModelId = "xiaomi",
                     displayName = "新晨",
                     onSaveDisplayName = { saved = it },
                     onSelectModel = {},
+                    onSaveAiProviderKey = {},
+                    onClearAiProviderKey = {},
                     onConnect = {},
                     onSync = {},
                     onDisconnect = {},
@@ -372,6 +375,35 @@ class HomeRecommendationUiTest {
         composeRule.onNodeWithText("新晨").performTextReplacement("小林")
         composeRule.onNodeWithText("保存称呼").performClick()
         assertEquals("小林", saved)
+    }
+
+    @Test
+    fun settingsRequestsAndSavesTheSelectedModelApiKey() {
+        var savedKey = ""
+        composeRule.setContent {
+            XinchenTheme {
+                SettingsScreen(
+                    connected = false,
+                    hasAiApiKey = false,
+                    syncing = false,
+                    selectedModelId = "deepseek",
+                    displayName = "新晨",
+                    onSaveDisplayName = {},
+                    onSelectModel = {},
+                    onSaveAiProviderKey = { savedKey = it },
+                    onClearAiProviderKey = {},
+                    onConnect = {},
+                    onSync = {},
+                    onDisconnect = {},
+                    onOpenProfile = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("尚未配置 DeepSeek").assertIsDisplayed()
+        composeRule.onNodeWithText("DeepSeek API Key").performTextReplacement("sk-real-device-key")
+        composeRule.onNodeWithText("保存 API Key").performClick()
+        assertEquals("sk-real-device-key", savedKey)
     }
 
     private fun timelinePeriod(
