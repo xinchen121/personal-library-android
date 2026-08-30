@@ -93,7 +93,7 @@ MainViewModel.generateTimeline
 | 书架 | LibraryScreen | 书列表 + 文件导入 |
 | 阅读 | ReaderScreen、RecommendationExplanationCard | 书详情：划线、想法、关联书、问 AI 入口 |
 | 记录 | RecordScreen | 手动写想法表单 |
-| 时间轴 | TimelineScreen（总览大厅/成长脉络两分段；成长脉络=观点演变候选+确认节点+五条暗线合并视图）、ViewpointEvolutionScreen、ViewpointCandidateCard、ViewpointConfirmedCard、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
+| 时间轴 | TimelineScreen（总览大厅/细流长廊两分段；细流长廊=五条暗线深读。观点演变 UI 已按产品决定于 2026-08-30 移除，其数据层 ViewpointEvolutionRepository/viewpoint_changes 表保留待复用）、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
 | 对话 | ChatBubble、CitationCardView、CitationDetailScreen | 消息气泡 + 引用卡 + 引用详情 |
 | 轨迹 | RetrievalTraceScreen、agentActionLabel、retrievalLayer、uncertaintyLabel | 工具与检索过程页（透明化） |
 | 画像 | ProfileScreen、ProfileDetailScreen、profileStatus | 画像确认/拒绝/删除 |
@@ -137,7 +137,7 @@ MainViewModel.generateTimeline
 | ProfileRepository | 15 | `updateProfile` 画像 claims 增量；`synthesizeNarrative` 叙事画像；`rerank` 候选重排；`answer` /v1/answer 个人问答；`confirm/reject/delete/evidenceFor` 画像治理 |
 | TimelineRepository | 28 | `generate` 总入口；月度小传 8 个 parse/build 函数；暗线 5 个 parse/校验函数；HTTP 3 个 postJson*；`TimelineEvidencePolicy` 之外的第二道校验（evidenceQuality/isUserExpression） |
 | TimelineEvidencePolicy | 6 | 纯函数：证据质量门槛、用户表达判定（防把书摘写成用户观点） |
-| ViewpointEvolutionRepository | 6 | `candidates` 确定性候选推导（相似度阈值 0.72）；`confirm`/`dismiss` 落库用户裁决；`snapshot` 组装候选+已裁决 |
+| ViewpointEvolutionRepository | 6 |（休眠）候选推导与裁决落库，UI 已移除、数据层保留待复用 |
 | DailyRecallPolicy | 3 | `pick` 每日召回选择（同天稳定/隔天轮换/新语料回退最早）；纯函数 3 项单测 |
 | TimelineNarratives | 7 | 小传/暗线的界面文案纯函数 |
 | RecommendationRepository | 10 | `rank`/`score` 本地推荐排序；`currentHome`/`refreshHome` 首页推荐；`recordFeedback` 反馈 |
