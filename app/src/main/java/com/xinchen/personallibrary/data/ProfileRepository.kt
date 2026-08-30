@@ -19,7 +19,8 @@ data class GroundedAnswer(val directAnswer: String, val keyPoints: List<AnswerPo
 
 class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGateway) {
     companion object {
-        private const val BATCH_SIZE = 80
+        // 手机高延迟网络下大上传包会中途被掐死（服务器端零记录），每批必须保持小体积
+        private const val BATCH_SIZE = 20
         const val NARRATIVE_ID = "profile_narrative_v1"
     }
     val claims = dao.observeProfileClaims()

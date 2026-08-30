@@ -768,10 +768,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (_uiState.value.isTimelineLoading) return
         viewModelScope.launch {
+            val startedAt = System.currentTimeMillis()
             _uiState.update { it.copy(isTimelineLoading = true, timelineDarkLineNotice = "正在准备生成…请保持亮屏、避免切换网络，全程可能需要几分钟") }
             runCatching {
                 timelineCoordinator.generate(workerUrl, directAuthorization(), force, selectedModelId()) { progress ->
-                    _uiState.update { it.copy(timelineDarkLineNotice = progress) }
+                    val elapsedSeconds = (System.currentTimeMillis() - startedAt) / 1000
+                    val timed = if (elapsedSeconds >= 10) "$progress（已进行 ${elapsedSeconds / 60} 分 ${elapsedSeconds % 60} 秒）" else progress
+                    _uiState.update { it.copy(timelineDarkLineNotice = timed) }
                 }
             }
                 .onSuccess { result ->

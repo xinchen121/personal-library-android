@@ -604,7 +604,7 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
         }
 
         if (mode == "总览") {
-            TimelineOverview(periods, loading, onRefresh)
+            TimelineOverview(periods, darkLineNotice, loading, onRefresh)
         } else {
             DarkLineGallery(darkLines, darkLineNotice, loading, onRefresh)
         }
@@ -613,7 +613,7 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
 
 
 @Composable
-internal fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, onRefresh: () -> Unit) {
+internal fun TimelineOverview(periods: List<TimelinePeriod>, notice: String?, loading: Boolean, onRefresh: () -> Unit) {
     var expandedPeriodId by rememberSaveable { mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(18.dp)) {
@@ -621,6 +621,9 @@ internal fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, o
             Text("你的每个月，都是长卷中的一章。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
             Text("小传只使用当月记录；点开后可以核对判断依据。", color = Color(0xFFD8C7E8), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
+    }
+    if (notice != null) {
+        Text(notice, color = Ink, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
     }
     SectionTitle("月度小传")
     if (loading && periods.isEmpty()) {
