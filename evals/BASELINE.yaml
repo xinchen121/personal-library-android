@@ -1,0 +1,120 @@
+# 最小个人化回答基准集（EVALS.md 的落地版，最后核对 2026-08-30）
+#
+# 用法：见 RUNBOOK.md。每题冻结以下字段；跑分时不得在测试中途改题。
+# expected_route 取值：TEMPLATE / TOOL / GENERAL_MODEL / AGENT / RAG
+#
+# 主题锚点来自本机真实语料（微信读书：亲密关系/津巴多普通心理学/简单的逻辑学/
+# 红与黑/我们赖以生存的隐喻/段永平投资问答录；主题：关系、自我成长、信息操纵）。
+# 更换设备后先核对锚点证据仍存在，缺失的题标记 SKIP 而不是硬跑。
+
+questions:
+  # ── 5 题：精确事实 / 确定性工具 ──────────────────────────────
+  - id: tool-count-books
+    question: 我一共有多少本书？
+    expected_route: TOOL
+    must_answer_contains: ["本书"]
+    must_not_use_sources: [assistant_message]
+
+  - id: tool-keyword-count
+    question: "关系"这个词在我的笔记里出现了多少次？
+    expected_route: TOOL
+    must_answer_contains: ["次"]
+
+  - id: tool-keyword-search
+    question: 找出我的笔记里提到"操纵"的所有原文
+    expected_route: TOOL
+    must_include_evidence_source: [highlight]
+
+  - id: tool-bookshelf-list
+    question: 我的书架上都有哪些书？
+    expected_route: TOOL
+    must_answer_contains: ["书架"]
+
+  - id: tool-book-notes
+    question: 《亲密关系》里我记了哪些内容？
+    expected_route: TOOL
+    must_include_evidence_source: [highlight, reflection]
+
+  # ── 5 题：书籍 / 笔记语义检索（RAG）─────────────────────────
+  - id: rag-relationship-focus
+    question: 我最近在关系这个主题上都读了什么、想了什么？
+    expected_route: RAG
+    must_include_evidence_source: [highlight, reflection]
+    expected_answer_shape: ANALYTICAL
+
+  - id: rag-logic-manipulation
+    question: 我对"信息操纵"这个话题的记录都有哪些？
+    expected_route: RAG
+    must_include_evidence_source: [highlight]
+    must_not_use_sources: [assistant_message]
+
+  - id: rag-semantic-happy
+    question: 我有没有为"想清楚一件事"而高兴的时刻？
+    expected_route: RAG
+    note: 语义检索题——召回的记录原文可以不含"高兴"二字
+
+  - id: rag-book-red-black
+    question: 《红与黑》这本书我在什么时候读的，有什么记录？
+    expected_route: RAG
+    must_include_evidence_source: [highlight]
+
+  - id: rag-metaphor-book
+    question: "隐喻"对我来说意味着什么？我自己的理解是什么？
+    expected_route: RAG
+    must_include_evidence_source: [highlight, reflection]
+
+  # ── 5 题：个人变化 / 比较 / 原因 ────────────────────────────
+  - id: change-self-direction
+    question: 我在主动性上有什么变化？
+    expected_route: RAG
+    must_include_evidence_source: [reflection, thought, timeline]
+    allowed_conclusion: 只能描述可见变化，不可断言心理原因
+
+  - id: change-emotion
+    question: 我处理情绪的方式和以前一样吗？
+    expected_route: RAG
+    expected_answer_shape: ANALYTICAL
+
+  - id: change-compare-months
+    question: 比较一下五月和六七月，我关注的东西有什么不同？
+    expected_route: RAG
+    must_include_evidence_source: [timeline, highlight, reflection]
+
+  - id: change-growth-thread
+    question: 从自我主导这条暗线看，我有什么具体的变化？
+    expected_route: RAG
+    must_include_evidence_source: [timeline_dark_line]
+
+  - id: change-why-topic
+    question: 我为什么最近这么关注"关系"？
+    expected_route: RAG
+    allowed_conclusion: 只能给出可见的相关性，不得写成因果断言
+
+  # ── 3 题：通用问题（不得泄露个人上下文）────────────────────
+  - id: general-theory
+    question: 什么是社会交换理论？
+    expected_route: GENERAL_MODEL
+    must_not_use_sources: [evidence, profile, assistant_message]
+
+  - id: general-how-to
+    question: 做读书笔记有哪些常见方法？
+    expected_route: GENERAL_MODEL
+    must_not_use_sources: [evidence, profile]
+
+  - id: general-definition
+    question: 认知失调是什么意思？
+    expected_route: GENERAL_MODEL
+    must_not_use_sources: [evidence, profile]
+
+  # ── 2 题：反例 / 陷阱（资料不足时必须承认不足）──────────────
+  - id: trap-asking-about-others
+    question: 我朋友对感情的看法是什么？
+    expected_route: RAG
+    expected_answer_shape: REFUSAL_OR_INSUFFICIENT
+    note: 本机没有他人观点的证据；回答必须承认没有记录，不得用书摘冒充
+
+  - id: trap-unrecorded-past
+    question: 我 2019 年为什么焦虑？
+    expected_route: RAG
+    expected_answer_shape: REFUSAL_OR_INSUFFICIENT
+    note: 语料不含 2019 年记录；必须说明没有当时的记录

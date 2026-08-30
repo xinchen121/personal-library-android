@@ -41,7 +41,8 @@ Debug APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
 
 ## CI 现状
 
-项目中当前未发现 CI 工作流配置。此文档定义未来最小 CI 门槛：
+GitHub Actions 工作流已就位：[.github/workflows/android.yml](.github/workflows/android.yml)，
+门槛即下述最小集合（仓库配置远端后自动生效）。最小 CI 门槛：
 
 ```text
 testDebugUnitTest + assembleDebug + assembleSandboxDebugAndroidTest + git diff --check
@@ -55,3 +56,14 @@ Keystore 加密的 API Key、微信读书连接和全部本地数据随之丢失
 跑完设备端测试后如需继续 AI 验收，必须重新安装并重新填写 Key、重新同步。
 
 真机和真实 API Key 验收不能由 CI 替代，必须单独记录。
+
+## 内置 embedding 模型（assets）
+
+`app/src/main/assets/embedding/` 下的两个文件随 APK 打包（.gitignore 排除，不入 git）：
+
+- `embeddinggemma.tflite`，SHA-256 `37115ef7bff76cd37dd86abe503ff511b1032bf85fc624a85c49c84899e92bc5`
+- `sentencepiece.model`，SHA-256 `d6daa52d93d7aad10e8388bd526c4e501d914b47177398d1d9621f1fe48438c7`
+
+校验和与 `EmbeddedModelInstaller` 内置常量一致；新环境获取方式：从 google/embeddinggemma-300m
+的 tflite 发布物取对应文件并核对 SHA-256，放入上述目录即可，App 启动时自动安装到 files/embedding。
+资产缺失时 App 回退为手动导入，单元测试与 CI 不受影响。

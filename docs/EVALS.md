@@ -8,6 +8,9 @@
 
 ## 最小基准集
 
+已落地为可执行的题目集与跑分手册：[evals/BASELINE.yaml](../evals/BASELINE.yaml)、
+[evals/RUNBOOK.md](../evals/RUNBOOK.md)，跑分记录在 evals/results/。
+
 先建立 20 个真实但可脱敏的问题，每题冻结：
 
 ```yaml
