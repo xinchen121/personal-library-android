@@ -157,7 +157,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }, state.displayName) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
-            composable("settings") { SettingsScreen(state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.selectedAiModelId, state.displayName, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::saveAiProviderKey, viewModel::clearAiProviderKey, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
+            composable("settings") { SettingsScreen(state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.selectedAiModelId, state.displayName, state.isTestingAi, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::saveAiProviderKey, viewModel::clearAiProviderKey, viewModel::testAiConnection, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
         }
     }
 }
@@ -1221,7 +1221,7 @@ private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, on
 
 private fun profileStatus(status: String): String = when (status) { "CONFIRMED" -> "已确认"; "REJECTED" -> "已拒绝"; "SUPERSEDED" -> "已被新信息取代"; "EXPIRED" -> "可能已过时"; else -> "等待确认" }
 
-@Composable internal fun SettingsScreen(connected: Boolean, hasAiApiKey: Boolean, syncing: Boolean, selectedModelId: String, displayName: String, onSaveDisplayName: (String) -> Unit, onSelectModel: (String) -> Unit, onSaveAiProviderKey: (String) -> Unit, onClearAiProviderKey: () -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
+@Composable internal fun SettingsScreen(connected: Boolean, hasAiApiKey: Boolean, syncing: Boolean, selectedModelId: String, displayName: String, isTestingAi: Boolean, onSaveDisplayName: (String) -> Unit, onSelectModel: (String) -> Unit, onSaveAiProviderKey: (String) -> Unit, onClearAiProviderKey: () -> Unit, onTestAiConnection: () -> Unit, onConnect: (String) -> Unit, onSync: () -> Unit, onDisconnect: () -> Unit, onOpenProfile: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var aiKey by remember(selectedModelId) { mutableStateOf("") }
     Page("数据与连接", "设置", "你的密钥只在本机加密保存，Git 和界面日志都不会记录。") {
@@ -1261,6 +1261,7 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
                     OutlinedTextField(aiKey, { aiKey = it }, Modifier.fillMaxWidth().padding(top = 12.dp), label = { Text("${model.displayName} API Key") }, placeholder = { Text("请输入 API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(15.dp))
                     Button(onClick = { onSaveAiProviderKey(aiKey) }, enabled = aiKey.trim().length >= 8, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("保存 API Key") }
                 } else {
+                    Button(onClick = onTestAiConnection, enabled = !isTestingAi, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { if (isTestingAi) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("测试 AI 连接") }
                     Text("若切换模型，需要为新模型单独填写密钥。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp))
                     Text("移除 API Key", color = Color(0xFF9B3F3F), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp).clickable(onClick = onClearAiProviderKey))
                 }

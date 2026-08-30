@@ -121,6 +121,15 @@ class AgentRepository(private val gateway: AiGateway) {
         )
     }
 
+    /** 设置页"测试 AI 连接"用的最小直连探测：验证钥匙与网络，返回模型回复原文。 */
+    suspend fun probeConnection(modelProvider: String): String {
+        val payload = JSONObject()
+            .put("modelProvider", modelProvider)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "连接测试。请只回复两个字：正常")))
+        val response = postJson(AiGateway.DIRECT_BASE_URL + "/v1/ping", null, payload)
+        return response.optString("content").trim()
+    }
+
     private suspend fun postJson(url: String, authorization: String?, payload: JSONObject): JSONObject {
         val http = gateway.post(url, authorization, AiGateway.body(payload.toString()))
         val raw = (if (http.isSuccessful) http.body() else http.errorBody())?.string().orEmpty()

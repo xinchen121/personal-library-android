@@ -113,6 +113,7 @@ data class MainUiState(
     val personalizationReady: Boolean = false,
     val displayName: String = "新晨",
     val saveMessage: String? = null, val hasWeReadKey: Boolean = false, val hasAiApiKey: Boolean = false, val isSyncing: Boolean = false,
+    val isTestingAi: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -428,6 +429,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val provider = selectedModelId()
         apiKeyStore.clearAiProviderKey(provider)
         _uiState.update { it.copy(hasAiApiKey = false, saveMessage = "已移除 ${AiModels.find(provider).displayName} API Key") }
+    }
+
+    fun testAiConnection() {
+        if (_uiState.value.isTestingAi) return
+        val provider = selectedModelId()
+        if (!apiKeyStore.hasAiProviderKey(provider)) {
+            _uiState.update { it.copy(saveMessage = "请先保存当前模型的 API Key，再测试连接。") }
+            return
+        }
+        val displayName = AiModels.find(provider).displayName
+        _uiState.update { it.copy(isTestingAi = true, saveMessage = "正在测试$displayName 手机直连…") }
+        viewModelScope.launch {
+            val started = System.currentTimeMillis()
+            runCatching { agentRepository.probeConnection(provider) }
+                .onSuccess { reply ->
+                    val elapsed = System.currentTimeMillis() - started
+                    _uiState.update { it.copy(isTestingAi = false, saveMessage = "$displayName 直连正常（${elapsed}ms，模型回复：${reply.take(24)}）") }
+                }
+                .onFailure { error ->
+                    Log.e("XinchenDirectAi", "AI connection probe failed", error)
+                    _uiState.update { it.copy(isTestingAi = false, saveMessage = "$displayName 直连失败：${error.message ?: "未知错误"}") }
+                }
+        }
     }
 
     private fun selectedModelId(): String = embeddingSettings.getAiModelId()

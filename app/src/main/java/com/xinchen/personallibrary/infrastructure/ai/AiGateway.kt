@@ -22,13 +22,15 @@ interface AiGateway {
     companion object {
         const val DIRECT_BASE_URL = "app://xinchen-direct-ai"
 
-        fun create(apiKeyForProvider: (String) -> String? = { null }): AiGateway {
-            val client = OkHttpClient.Builder()
+        fun create(
+            apiKeyForProvider: (String) -> String? = { null },
+            client: OkHttpClient = OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(240, TimeUnit.SECONDS)
                 .callTimeout(270, TimeUnit.SECONDS)
-                .build()
+                .build(),
+        ): AiGateway {
             val remote = Retrofit.Builder()
                 .baseUrl("https://localhost/")
                 .client(client)
@@ -45,7 +47,8 @@ interface AiGateway {
                             onFailure = { error ->
                                 val failure = error as? DirectAiFailure
                                 val status = failure?.statusCode?.takeIf { it in 400..599 } ?: 400
-                                val message = failure?.message ?: "手机直连 AI 失败"
+                                // 网络层异常（DNS 解析失败、超时、SSL 等）必须带上根因，否则真机上无法排查
+                                val message = failure?.message ?: "手机直连 AI 失败：${error.message ?: error.javaClass.simpleName}"
                                 Response.error(status, "{\"error\":{\"message\":${org.json.JSONObject.quote(message)}}}".toResponseBody("application/json; charset=utf-8".toMediaType()))
                             },
                         )

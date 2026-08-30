@@ -56,16 +56,18 @@ internal class DirectAiGateway(
         return builder.header("Content-Type", "application/json").build()
     }
 
-    private fun openAiBody(provider: AiModel, payload: JSONObject, prompt: DirectPrompt): JSONObject = JSONObject()
-        .put("model", provider.modelName)
-        .put("messages", messagesFor(prompt, payload))
-        .put("temperature", 0.2)
-        .put("max_tokens", prompt.maxTokens)
-        .put("stream", false)
-        .apply {
-            if (prompt.jsonMode) put("response_format", JSONObject().put("type", "json_object"))
-            if (provider.id in THINKING_PROVIDERS) put("thinking", JSONObject().put("type", "disabled"))
-        }
+    private fun openAiBody(provider: AiModel, payload: JSONObject, prompt: DirectPrompt): JSONObject {
+        val body = JSONObject()
+            .put("model", provider.modelName)
+            .put("messages", messagesFor(prompt, payload))
+            .put("temperature", 0.2)
+            .put("stream", false)
+        // MiMo 的 OpenAI 兼容接口文档只定义 max_completion_tokens，不接受 max_tokens
+        if (provider.id == "xiaomi") body.put("max_completion_tokens", prompt.maxTokens) else body.put("max_tokens", prompt.maxTokens)
+        if (prompt.jsonMode) body.put("response_format", JSONObject().put("type", "json_object"))
+        if (provider.id in THINKING_PROVIDERS) body.put("thinking", JSONObject().put("type", "disabled"))
+        return body
+    }
 
     private fun anthropicBody(provider: AiModel, payload: JSONObject, prompt: DirectPrompt): JSONObject = JSONObject()
         .put("model", provider.modelName)
@@ -136,10 +138,11 @@ internal class DirectAiGateway(
             "/v1/agent/step" to DirectPrompt(Prompts.agentPlanner, 1024),
             "/v1/agent/general" to DirectPrompt(Prompts.generalAnswer, 2048),
             "/v1/agent/final" to DirectPrompt(Prompts.toolAnswer, 3072),
-            "/v1/timeline/generate" to DirectPrompt(Prompts.timeline, 4096),
-            "/v1/timeline/dark-lines/generate" to DirectPrompt(Prompts.darkLine, 4096),
+            "/v1/timeline/generate" to DirectPrompt(Prompts.timeline, 8192),
+            "/v1/timeline/dark-lines/generate" to DirectPrompt(Prompts.darkLine, 8192),
             "/v1/recommendations/explain" to DirectPrompt(Prompts.recommendation, 2048),
             "/v1/book-relations/analyze" to DirectPrompt(Prompts.relation, 2048),
+            "/v1/ping" to DirectPrompt(null, 16, jsonMode = false),
         )
     }
 }
