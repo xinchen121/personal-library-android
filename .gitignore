@@ -19,3 +19,7 @@ local.properties
 /app/src/main/assets/embedding/*.tflite
 /app/src/main/assets/embedding/*.model
 /.local-backup
+
+# release signing (never commit)
+/keystore
+keystore.properties
