@@ -1,6 +1,7 @@
 package com.xinchen.personallibrary
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xinchen.personallibrary.infrastructure.ai.AiGateway
@@ -34,13 +35,14 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class EvalRunnerInstrumentedTest {
-    private val app = InstrumentationRegistry.getInstrumentation().targetContext as Application
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val testContext = InstrumentationRegistry.getInstrumentation().context
     private lateinit var graph: PersonalLibraryAppGraph
 
     private data class BaselineQuestion(val id: String, val question: String, val expectedRoute: String)
 
     private fun loadBaseline(): List<BaselineQuestion> {
-        val text = app.assets.open("eval-baseline.json").bufferedReader().use { it.readText() }
+        val text = testContext.assets.open("eval-baseline.json").bufferedReader().use { it.readText() }
         val array = JSONObject(text).getJSONArray("questions")
         return (0 until array.length()).map { i ->
             val item = array.getJSONObject(i)
