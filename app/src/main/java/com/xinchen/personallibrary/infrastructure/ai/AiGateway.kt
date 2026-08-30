@@ -48,7 +48,7 @@ interface AiGateway {
                                 val failure = error as? DirectAiFailure
                                 val status = failure?.statusCode?.takeIf { it in 400..599 } ?: 400
                                 // 网络层异常（DNS 解析失败、超时、SSL 等）必须带上根因，否则真机上无法排查
-                                val message = failure?.message ?: "手机直连 AI 失败：${error.message ?: error.javaClass.simpleName}"
+                                val message = failure?.message ?: "手机直连 AI 失败：${describeNetworkFailure(error)}"
                                 Response.error(status, "{\"error\":{\"message\":${org.json.JSONObject.quote(message)}}}".toResponseBody("application/json; charset=utf-8".toMediaType()))
                             },
                         )
@@ -57,5 +57,19 @@ interface AiGateway {
         }
 
         fun body(json: String): RequestBody = json.toRequestBody("application/json; charset=utf-8".toMediaType())
+
+        /** 把系统 socket 报错翻译成用户能行动的中文；原始英文保留在括号里供排查。走到这里说明已自动重试仍失败。 */
+        private fun describeNetworkFailure(error: Throwable): String {
+            val raw = error.message ?: error.javaClass.simpleName
+            val friendly = when {
+                raw.contains("connection abort", ignoreCase = true) || raw.contains("ECONNABORTED", ignoreCase = true) ->
+                    "连接被手机系统中断（生成期间网络切换或省电限制最常见）"
+                raw.contains("Unable to resolve host", ignoreCase = true) -> "无法解析服务器地址（请检查手机网络）"
+                raw.contains("Connection reset", ignoreCase = true) -> "连接被重置（网络不稳定）"
+                raw.contains("timeout", ignoreCase = true) -> "请求超时"
+                else -> raw
+            }
+            return "$friendly [已自动重试仍失败：$raw]"
+        }
     }
 }

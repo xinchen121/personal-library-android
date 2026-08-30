@@ -2,8 +2,10 @@ package com.xinchen.personallibrary.infrastructure.ai
 
 import com.xinchen.personallibrary.data.AiModel
 import com.xinchen.personallibrary.data.AiModels
+import android.util.Log
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -19,6 +21,7 @@ import org.json.JSONObject
 internal class DirectAiGateway(
     private val apiKeyForProvider: (String) -> String?,
     private val client: OkHttpClient,
+    private val retryBackoffMs: List<Long> = RETRY_BACKOFF_MS,
 ) {
     suspend fun invoke(logicalUrl: String, payloadText: String): String = withContext(Dispatchers.IO) {
         val payload = runCatching { JSONObject(payloadText) }.getOrElse { throw DirectAiFailure("AI 请求内容无效") }
@@ -29,6 +32,32 @@ internal class DirectAiGateway(
         val route = logicalUrl.removePrefix(AiGateway.DIRECT_BASE_URL).substringBefore('?').ifBlank { "/v1/chat/completions" }
         val prompt = promptFor(route)
         val request = buildRequest(provider, apiKey, payload, prompt)
+        invokeWithRetry(request, provider, prompt)
+    }
+
+    /**
+     * 手机上长时间生成常被系统中断（网络切换、省电限制，典型报错 Software caused connection abort）。
+     * 网络层异常换新连接重试；上游已应答的 DirectAiFailure（钥匙无效、参数错误、内容校验）重试只会得到同样结果，直接抛出。
+     */
+    private suspend fun invokeWithRetry(request: Request, provider: AiModel, prompt: DirectPrompt): String {
+        var lastError: IOException? = null
+        for (attempt in 0..retryBackoffMs.size) {
+            if (attempt > 0) {
+                Log.w(TAG, "${provider.displayName} 直连第 $attempt 次网络失败，重试中", lastError)
+                delay(retryBackoffMs[attempt - 1])
+            }
+            try {
+                return executeRequest(request, provider, prompt)
+            } catch (failure: DirectAiFailure) {
+                throw failure
+            } catch (failure: IOException) {
+                lastError = failure
+            }
+        }
+        throw lastError ?: DirectAiFailure("${provider.displayName} 请求失败")
+    }
+
+    private suspend fun executeRequest(request: Request, provider: AiModel, prompt: DirectPrompt): String {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val upstream = runCatching { JSONObject(raw) }.getOrNull()
@@ -41,7 +70,7 @@ internal class DirectAiGateway(
                 upstream?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
             }
             if (content.isBlank()) throw DirectAiFailure("${provider.displayName} 未返回内容")
-            if (prompt.jsonMode) normalizeJson(content, provider.displayName) else JSONObject().put("content", content).toString()
+            return if (prompt.jsonMode) normalizeJson(content, provider.displayName) else JSONObject().put("content", content).toString()
         }
     }
 
@@ -126,7 +155,9 @@ internal class DirectAiGateway(
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private const val TAG = "DirectAiGateway"
         private const val MIN_KEY_LENGTH = 8
+        private val RETRY_BACKOFF_MS = listOf(1_500L, 4_000L)
         private val THINKING_PROVIDERS = setOf("xiaomi", "deepseek")
         private val ROUTE_PROMPTS = mapOf(
             "/v1/chat/completions" to DirectPrompt(null, 2048, false),

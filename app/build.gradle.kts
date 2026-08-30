@@ -66,6 +66,10 @@ android {
         }
     }
     testBuildType = "sandboxDebug"
+    testOptions {
+        // JVM 单测里 android.util.Log 等框架调用返回默认值而非抛异常
+        unitTests.isReturnDefaultValues = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

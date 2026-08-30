@@ -112,6 +112,79 @@ class DirectAiGatewayTest {
         assertTrue("错误信息应包含 DNS 根因，实际：$errorText", errorText.contains("Unable to resolve host"))
     }
 
+    @Test
+    fun transientNetworkFailuresAreRetriedUntilSuccess() = runBlocking {
+        var attempts = 0
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            attempts++
+            if (attempts < 3) throw java.io.IOException("Software caused connection abort")
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"choices":[{"message":{"content":"正常"}}]}""".toResponseBody())
+                .build()
+        }).build()
+        val gateway = DirectAiGateway({ "test-provider-key" }, client, retryBackoffMs = listOf(1, 1))
+
+        val result = gateway.invoke(
+            "${AiGateway.DIRECT_BASE_URL}/v1/ping",
+            JSONObject().put("modelProvider", "xiaomi").toString(),
+        )
+
+        assertEquals("网络瞬断后应重试成功", "正常", JSONObject(result).optString("content"))
+        assertEquals(3, attempts)
+    }
+
+    @Test
+    fun upstreamHttpErrorsAreNotRetried() = runBlocking {
+        var attempts = 0
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            attempts++
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(401)
+                .message("Unauthorized")
+                .body("""{"error":{"message":"Invalid API Key"}}""".toResponseBody())
+                .build()
+        }).build()
+        val gateway = DirectAiGateway({ "test-provider-key" }, client, retryBackoffMs = listOf(1, 1))
+
+        val failure = runCatching {
+            gateway.invoke(
+                "${AiGateway.DIRECT_BASE_URL}/v1/ping",
+                JSONObject().put("modelProvider", "xiaomi").toString(),
+            )
+        }.exceptionOrNull()
+
+        assertTrue("应抛出上游错误", failure is DirectAiFailure)
+        assertTrue((failure as java.io.IOException).message!!.contains("Invalid API Key"))
+        assertEquals("上游已应答的 401 不应重试", 1, attempts)
+    }
+
+    @Test
+    fun retriesExhaustedRethrowsOriginalNetworkError() = runBlocking {
+        var attempts = 0
+        val client = OkHttpClient.Builder().addInterceptor(Interceptor {
+            attempts++
+            throw java.io.IOException("Software caused connection abort")
+        }).build()
+        val gateway = DirectAiGateway({ "test-provider-key" }, client, retryBackoffMs = listOf(1, 1))
+
+        val failure = runCatching {
+            gateway.invoke(
+                "${AiGateway.DIRECT_BASE_URL}/v1/ping",
+                JSONObject().put("modelProvider", "xiaomi").toString(),
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is java.io.IOException)
+        assertTrue(failure!!.message!!.contains("Software caused connection abort"))
+        assertEquals("初始 1 次 + 重试 2 次", 3, attempts)
+    }
+
     private fun stubClient(captured: AtomicReference<Request>, content: String): OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
         captured.set(chain.request())
         Response.Builder()

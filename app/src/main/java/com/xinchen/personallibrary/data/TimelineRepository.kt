@@ -161,7 +161,8 @@ class TimelineRepository(
 ) {
     companion object {
         private const val MAX_EVIDENCE = 72
-        private const val MAX_MONTHS_PER_REQUEST = 6
+        // 每批越少，单请求越短，越不容易在手机上被网络切换/省电中断（Software caused connection abort）
+        private const val MAX_MONTHS_PER_REQUEST = 3
     }
 
     val periods: Flow<List<TimelinePeriod>> = combine(
