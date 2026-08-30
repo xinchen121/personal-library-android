@@ -87,6 +87,7 @@ object AgentPlanner {
     private val contentSearchCues = listOf("提到", "谈到", "写到", "出现", "包含", "关于", "涉及")
     private val recommendationCues = listOf("推荐", "适合读", "该读什么", "看什么书", "读什么书")
     private val bookIntroductionCues = listOf("介绍", "讲了什么", "讲什么", "故事情节", "内容梗概", "主要内容", "这是什么书")
+    private val synthesisCues = listOf("为什么", "结合", "说明", "解释", "启示", "启发", "分析", "评论", "评价", "感悟", "收获", "学到", "心得", "怎么理解", "怎么看待", "谈谈", "聊聊")
 
     fun plan(input: String): AgentPlan? {
         val query = input.trim()
@@ -102,6 +103,10 @@ object AgentPlanner {
         if (query.contains("为什么") && query.contains("推荐")) return plan("explain_recommendation", query, "明确询问推荐依据")
         if (recommendationCues.any(query::contains)) return plan("recommend_books", query, "明确要求推荐书籍；动作意图优先于“几本”等数量词")
         if ((hasCurrentBookCue || hasNamedBookCue) && bookIntroductionCues.any(query::contains)) return plan("introduce_book", query, "需要结合书籍资料和用户真实阅读痕迹介绍当前书籍")
+        // 综合类书籍问题不能把工具原文直接当回答：先取用户自己的划线与想法作证据，再由模型综合
+        if ((hasCurrentBookCue || hasNamedBookCue) && synthesisCues.any(query::contains)) {
+            return plan("get_book_notes", query, "综合类书籍问题：先取用户自己的划线与想法作证据，再由模型综合回答", useModelAfterTools = true)
+        }
         if (hasCurrentBookCue) {
             if (countCues.any(query::contains) && listOf("笔记", "划线", "想法", "书评", "进度").any(query::contains)) return plan("get_book_stats", query, "当前书籍的精确统计问题")
             if (listOf("笔记", "划线", "想法", "书评").any(query::contains) && listOf("哪些", "查看", "列出", "原文").any(query::contains)) return plan("get_book_notes", query, "读取当前书籍的原始笔记")
@@ -142,11 +147,11 @@ object AgentPlanner {
         return null
     }
 
-    private fun plan(toolId: String, query: String, reason: String): AgentPlan {
+    private fun plan(toolId: String, query: String, reason: String, useModelAfterTools: Boolean? = null): AgentPlan {
         val definition = requireNotNull(ToolRegistry.definition(toolId)) { "工具 $toolId 尚未注册" }
         return AgentPlan(
             calls = listOf(ToolCall(toolId, mapOf("query" to query))),
-            useModelAfterTools = definition.answerPolicy == ToolAnswerPolicy.MODEL_SYNTHESIS,
+            useModelAfterTools = useModelAfterTools ?: (definition.answerPolicy == ToolAnswerPolicy.MODEL_SYNTHESIS),
             reason = reason,
             intent = definition.intent,
             expectedResultKind = definition.resultKind,

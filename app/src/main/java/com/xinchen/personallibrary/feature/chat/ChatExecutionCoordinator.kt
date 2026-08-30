@@ -173,11 +173,14 @@ class ChatExecutionCoordinator(
         return if (plan.useModelAfterTools) {
             require(request.workerUrl.isNotBlank()) { "请先在设置中填写当前模型的 API Key，才能整理这次工具结果" }
             val observations = results.map { AgentObservation(it.toolId, it.content, it.evidence) }
-            DeterministicToolExecution.Grounded(
-                agentRepository.finalAnswer(request.workerUrl, request.authorization, request.modelProvider, request.query, observations),
-                observations,
-                traces,
-            )
+            // 工具已取回个人证据；模型综合失败时回退展示本地原始结果，而不是把整次回答作废
+            val answer = runCatching {
+                agentRepository.finalAnswer(request.workerUrl, request.authorization, request.modelProvider, request.query, observations)
+            }.getOrElse { failure ->
+                traces += ChatToolTrace(plan.calls.first().toolId, "模型综合", plan.reason, "综合失败，已回退本地原始结果：${failure.message ?: "未知错误"}", 0, succeeded = false)
+                return DeterministicToolExecution.Direct(results.joinToString("\n\n") { it.content }, evidence, traces)
+            }
+            DeterministicToolExecution.Grounded(answer, observations, traces)
         } else {
             DeterministicToolExecution.Direct(results.joinToString("\n\n") { it.content }, evidence, traces)
         }

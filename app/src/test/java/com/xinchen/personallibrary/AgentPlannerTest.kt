@@ -22,6 +22,24 @@ class AgentPlannerTest {
         AgentPlanner.plan("《悉达多》有哪些笔记")!!.calls.single().toolId,
     )
 
+    @Test fun synthesisQuestionOnNamedBookFetchesNotesThenUsesModel() {
+        val plan = AgentPlanner.plan("《霍乱时期的爱情》为什么？请结合我的想法和划线的来说明")!!
+        assertEquals("get_book_notes", plan.calls.single().toolId)
+        assertTrue("综合类问题必须把工具结果交给模型整理", plan.useModelAfterTools)
+    }
+
+    @Test fun bookInsightQuestionGroundsInPersonalNotes() {
+        val plan = AgentPlanner.plan("从这本书里我可以得到的3个启示")!!
+        assertEquals("get_book_notes", plan.calls.single().toolId)
+        assertTrue(plan.useModelAfterTools)
+    }
+
+    @Test fun plainNoteLookupStaysDirectWithoutModel() {
+        val plan = AgentPlanner.plan("《悉达多》有哪些笔记")!!
+        assertEquals("get_book_notes", plan.calls.single().toolId)
+        assertFalse(plan.useModelAfterTools)
+    }
+
     @Test fun plansNamedBookCountAsBookStats() = assertEquals(
         "get_book_stats",
         AgentPlanner.plan("《悉达多》有多少条笔记")!!.calls.single().toolId,
