@@ -21,6 +21,7 @@ import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.DarkLineGenerationStatus
 import com.xinchen.personallibrary.data.DailyRecallPolicy
+import com.xinchen.personallibrary.data.RecallPoolEntry
 import com.xinchen.personallibrary.data.TimelineGenerationResult
 import com.xinchen.personallibrary.data.ViewpointCandidate
 import com.xinchen.personallibrary.infrastructure.local.ViewpointChangeEntity
@@ -76,8 +77,7 @@ data class Thought(val id: Long, val content: String, val source: String, val mo
 
 data class RecallCard(val kindLabel: String, val content: String, val date: String, val bookTitle: String, val bookId: String)
 
-private data class RecallPoolEntry(override val recallId: String, override val recallKind: String, override val recallContent: String, override val recallAtSeconds: Long, override val recallBookId: String?, override val recallBookTitle: String) : DailyRecallPolicy.Candidate
-data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null, val intro: String = "", val category: String = "", val deepLink: String? = null, val readingState: String = "UNKNOWN")
+data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null, val intro: String = "", val category: String = "", val deepLink: String? = null, val readingState: String = "UNKNOWN", val readUpdateTime: Long = 0)
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String, val bookId: String = "", val bookTitle: String = "")
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String, val bookId: String = "", val bookTitle: String = "")
 data class AnalysisHit(val layer: String, val status: String, val bookTitle: String, val chapterTitle: String, val content: String, val score: Float? = null)
@@ -871,4 +871,5 @@ private fun BookEntity.toUiBook() = Book(
     category = category,
     deepLink = deepLink,
     readingState = readingState,
+    readUpdateTime = readUpdateTime,
 )

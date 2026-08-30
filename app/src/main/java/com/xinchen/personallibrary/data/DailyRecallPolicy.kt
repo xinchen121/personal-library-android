@@ -48,3 +48,6 @@ object DailyRecallPolicy {
     /** 按天稳定、跨天轮换、不可预测顺序的打分。 */
     fun stableScore(id: String, today: LocalDate): Long = ("%010d|%s|%s".format(today.toEpochDay(), today.year, id)).hashCode().toLong().let { if (it == Long.MIN_VALUE) 0 else it }
 }
+
+/** 轻量适配器：把划线/想法/手动记录装进统一的召回候选池。 */
+data class RecallPoolEntry(override val recallId: String, override val recallKind: String, override val recallContent: String, override val recallAtSeconds: Long, override val recallBookId: String?, override val recallBookTitle: String) : DailyRecallPolicy.Candidate

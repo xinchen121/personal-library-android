@@ -67,6 +67,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.xinchen.personallibrary.data.BookshelfOrder
 import com.xinchen.personallibrary.data.ViewpointCandidate
 import com.xinchen.personallibrary.data.ViewpointEvolutionPolicy
 import com.xinchen.personallibrary.infrastructure.local.ViewpointChangeEntity
@@ -201,10 +202,11 @@ internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTime
         DashboardMetric("想法", "$reflections", "条", SoftCoral, Modifier.weight(1f)) { onNavigate("thoughts") }
     }
     PersonalizationRecommendationSection(books.isNotEmpty(), personalizationReady, timelineLoading, recommendations, onRefreshRecommendations, onFeedback, onOpenRecommendation) { onNavigate("timeline") }
-    if (books.isNotEmpty()) {
+    val inProgress = BookshelfOrder.sort(books, { it.progress }, { it.highlightCount + it.reflectionCount }, { it.readUpdateTime }, { it.title }).filter { it.progress > 0f || it.highlightCount + it.reflectionCount > 0 }
+    if (inProgress.isNotEmpty()) {
         SectionTitle("正在阅读 · 书封")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            books.take(8).forEach { book ->
+            inProgress.take(8).forEach { book ->
                 Column(Modifier.width(82.dp).clickable { onOpenBook(book) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     BookCover(book, Modifier.width(72.dp).height(98.dp))
                     Text(book.title, color = Ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 7.dp))
@@ -448,7 +450,7 @@ private fun LibraryScreen(books: List<Book>, onImport: (String, String) -> Unit,
             colors = ButtonDefaults.buttonColors(containerColor = Ink),
         ) { Text("＋ 从文件导入书籍", modifier = Modifier.padding(vertical = 4.dp)) }
         SectionTitle("正在阅读")
-        books.forEach { book ->
+        BookshelfOrder.sort(books, { it.progress }, { it.highlightCount + it.reflectionCount }, { it.readUpdateTime }, { it.title }).forEach { book ->
             Card(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onOpen(book) }, shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                     BookCover(book, Modifier.width(58.dp).height(82.dp))
@@ -1267,7 +1269,9 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
         SectionTitle("AI 模型")
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp)) {
-                AiModels.all.forEach { model ->
+                var modelListExpanded by rememberSaveable { mutableStateOf(false) }
+                val visibleModels = if (modelListExpanded) AiModels.all else AiModels.all.filter { it.id == selectedModelId }
+                visibleModels.forEach { model ->
                     val selected = model.id == selectedModelId
                     Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onSelectModel(model.id) }, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFFFFF4DA) else Color(0xFFF5F3EE))) {
                         Row(Modifier.fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1276,6 +1280,7 @@ private fun profileStatus(status: String): String = when (status) { "CONFIRMED" 
                         }
                     }
                 }
+                Text(if (modelListExpanded) "收起模型列表 ▴" else "切换其他模型 ▾（共 ${AiModels.all.size} 个）", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).clickable { modelListExpanded = !modelListExpanded })
             }
         }
         SectionTitle("AI 直连")
