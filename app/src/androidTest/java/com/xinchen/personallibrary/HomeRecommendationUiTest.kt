@@ -245,7 +245,7 @@ class HomeRecommendationUiTest {
     @Test
     fun timelineOverviewExplainsWhyWithoutExposingInternalLayers() {
         val period = timelinePeriod()
-        composeRule.setContent { XinchenTheme { TimelineOverview(listOf(period), false, {}) } }
+        composeRule.setContent { XinchenTheme { TimelineOverview(listOf(period), null, false, {}) } }
 
         composeRule.onNodeWithText("你开始把注意力从寻找标准答案，转向建立自己的关系边界。").assertIsDisplayed()
         composeRule.onNodeWithText("总览大厅").assertIsDisplayed()
@@ -364,6 +364,8 @@ class HomeRecommendationUiTest {
                     onSelectModel = {},
                     onSaveAiProviderKey = {},
                     onClearAiProviderKey = {},
+                    isTestingAi = false,
+                    onTestAiConnection = {},
                     onConnect = {},
                     onSync = {},
                     onDisconnect = {},
@@ -392,6 +394,8 @@ class HomeRecommendationUiTest {
                     onSelectModel = {},
                     onSaveAiProviderKey = { savedKey = it },
                     onClearAiProviderKey = {},
+                    isTestingAi = false,
+                    onTestAiConnection = {},
                     onConnect = {},
                     onSync = {},
                     onDisconnect = {},

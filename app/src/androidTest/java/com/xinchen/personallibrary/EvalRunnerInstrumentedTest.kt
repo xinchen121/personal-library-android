@@ -53,6 +53,8 @@ class EvalRunnerInstrumentedTest {
     @Test
     fun runBaseline() = runBlocking {
         graph = PersonalLibraryAppGraph(app, { call -> graph.localToolExecutor.execute(call) })
+        // 只评路由维度时可用 -e readinessOverride true 跳过时间轴/画像就绪门槛（无 Key 环境下无法重生时间轴）
+        val readinessOverride = InstrumentationRegistry.getArguments().getString("readinessOverride") == "true"
         val questions = loadBaseline()
         val provider = AiModels.DEFAULT_ID
         val hasKey = graph.apiKeyStore.hasAiProviderKey(provider)
@@ -72,14 +74,15 @@ class EvalRunnerInstrumentedTest {
             record.put("expectedRoute", q.expectedRoute)
             val startedAt = System.currentTimeMillis()
             try {
-                val command = ChatCoordinator().prepare(ChatRequest(q.question, displayName, hasTimeline && narrativeReady, false))
+                val command = ChatCoordinator().prepare(ChatRequest(q.question, displayName, (hasTimeline && narrativeReady) || readinessOverride, false))
                 val req = ChatExecutionRequest(q.question, workerUrl, null, provider, modelPath, tokenizerPath, embeddedCount, modelPath.isNotBlank(), null)
                 when (command) {
                     is ChatCommand.PersonalizationRequired -> { record.put("actualRoute", "BLOCKED_READINESS"); record.put("answer", command.message) }
                     is ChatCommand.Template -> { record.put("actualRoute", "TEMPLATE"); record.put("answer", command.response) }
                     is ChatCommand.GeneralModel -> {
+                        record.put("actualRoute", "GENERAL_MODEL")
                         val answer = coordinator.generalAnswer(req, command.reason)
-                        record.put("actualRoute", "GENERAL_MODEL"); record.put("answer", answer.answer)
+                        record.put("answer", answer.answer)
                     }
                     ChatCommand.DeterministicTool -> {
                         record.put("actualRoute", "TOOL")
@@ -100,14 +103,15 @@ class EvalRunnerInstrumentedTest {
                     ChatCommand.PersonalRag -> { record.put("actualRoute", "RAG"); ragRecord(record, coordinator.personalRag(req)) }
                 }
             } catch (t: Throwable) {
-                record.put("actualRoute", "ERROR")
-                record.put("answer", t.javaClass.simpleName + ": " + t.message)
+                // 路由判定发生在执行之前：已记录的路由不能被执行期异常（如无 Key）覆盖
+                if (!record.has("actualRoute")) record.put("actualRoute", "ERROR")
+                if (!record.has("answer")) record.put("answer", t.javaClass.simpleName + ": " + t.message)
             }
             record.put("elapsedMs", System.currentTimeMillis() - startedAt)
             results.put(record)
         }
         val out = File(app.getExternalFilesDir(null), "eval-results-${System.currentTimeMillis()}.json")
-        out.writeText(JSONObject().put("provider", provider).put("hasKey", hasKey).put("results", results).toString(1))
+        out.writeText(JSONObject().put("provider", provider).put("hasKey", hasKey).put("readinessOverride", readinessOverride).put("results", results).toString(1))
     }
 
     private suspend fun graphToolExecutor(graph: PersonalLibraryAppGraph, call: com.xinchen.personallibrary.data.ToolCall) = graph.localToolExecutor.execute(call)
