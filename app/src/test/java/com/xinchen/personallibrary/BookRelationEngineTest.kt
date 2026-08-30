@@ -2,8 +2,8 @@ package com.xinchen.personallibrary
 
 import com.xinchen.personallibrary.data.BookRelationEngine
 import com.xinchen.personallibrary.data.BookRelationInput
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

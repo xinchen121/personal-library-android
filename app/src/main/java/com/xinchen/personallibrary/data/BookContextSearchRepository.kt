@@ -1,7 +1,7 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
 import java.io.File
 
 data class BookContextHit(

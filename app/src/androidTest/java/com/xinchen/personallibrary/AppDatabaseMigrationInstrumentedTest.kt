@@ -4,7 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.xinchen.personallibrary.data.local.AppDatabase
+import com.xinchen.personallibrary.infrastructure.local.AppDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -119,6 +119,21 @@ class AppDatabaseMigrationInstrumentedTest {
             db.query("SELECT COUNT(*) FROM timeline_dark_line_evidence").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun migration14To15CreatesViewpointChangeRoom() {
+        val name = "migration-14-15-test"
+        helper.createDatabase(name, 14).close()
+        helper.runMigrationsAndValidate(name, 15, true, AppDatabase.MIGRATION_14_15).use { db ->
+            db.execSQL("INSERT INTO viewpoint_changes (id, topic, oldFindingId, newFindingId, oldYearMonth, newYearMonth, changeType, reason, createdAt) VALUES ('vp:1', '稳定与自由', 'f1', 'f2', '2025-05', '2025-08', 'REVISED', '开始接受风险', 9)")
+            db.query("SELECT topic, changeType, reason FROM viewpoint_changes WHERE id = 'vp:1'").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("稳定与自由", cursor.getString(0))
+                assertEquals("REVISED", cursor.getString(1))
+                assertEquals("开始接受风险", cursor.getString(2))
             }
         }
     }

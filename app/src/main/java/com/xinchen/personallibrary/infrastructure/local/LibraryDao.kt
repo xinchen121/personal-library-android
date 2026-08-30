@@ -298,6 +298,21 @@ interface LibraryDao {
     @Query("DELETE FROM timeline_periods")
     suspend fun clearTimelinePeriods()
 
+    @Query("SELECT f.id AS findingId, f.topic AS topic, f.layer AS layer, f.content AS content, f.status AS status, p.yearMonth AS yearMonth, p.startAt AS startAt, GROUP_CONCAT(ec.content, '\n') AS evidenceText FROM timeline_findings f JOIN timeline_periods p ON p.id = f.periodId LEFT JOIN timeline_evidence te ON te.findingId = f.id LEFT JOIN evidence_chunks ec ON ec.id = te.evidenceChunkId WHERE f.status != 'REJECTED' GROUP BY f.id ORDER BY p.startAt ASC, f.id ASC")
+    suspend fun getTopicFindings(): List<TopicFindingRow>
+
+    @Query("SELECT * FROM viewpoint_changes ORDER BY createdAt DESC")
+    fun observeViewpointChanges(): Flow<List<ViewpointChangeEntity>>
+
+    @Query("SELECT * FROM viewpoint_changes")
+    suspend fun getViewpointChanges(): List<ViewpointChangeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertViewpointChange(item: ViewpointChangeEntity)
+
+    @Query("DELETE FROM viewpoint_changes WHERE id = :id")
+    suspend fun deleteViewpointChange(id: String)
+
     @Transaction
     suspend fun replaceTimeline(periods: List<TimelinePeriodEntity>, findings: List<TimelineFindingEntity>, evidence: List<TimelineEvidenceEntity>) {
         clearTimelineEvidence()
@@ -338,7 +353,6 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvidenceChunk(item: EvidenceChunkEntity): Long
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMessageCitations(items: List<MessageCitationEntity>)
 

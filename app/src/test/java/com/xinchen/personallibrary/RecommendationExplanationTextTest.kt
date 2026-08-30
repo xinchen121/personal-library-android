@@ -3,7 +3,7 @@ package com.xinchen.personallibrary
 import com.xinchen.personallibrary.data.RecommendationExplanationText
 import com.xinchen.personallibrary.data.RecommendationExplanationIntegrity
 import com.xinchen.personallibrary.data.RecommendationCard
-import com.xinchen.personallibrary.data.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

@@ -1,6 +1,6 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.YearMonth

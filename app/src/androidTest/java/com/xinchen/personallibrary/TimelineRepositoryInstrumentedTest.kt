@@ -5,10 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xinchen.personallibrary.data.DarkLineGenerationStatus
 import com.xinchen.personallibrary.data.TimelineRepository
-import com.xinchen.personallibrary.data.local.AppDatabase
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.remote.AiGateway
+import com.xinchen.personallibrary.infrastructure.local.AppDatabase
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.ai.AiGateway
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first

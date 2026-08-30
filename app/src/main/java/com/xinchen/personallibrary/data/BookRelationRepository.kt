@@ -1,10 +1,10 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.BookRelationEntity
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.local.RecommendationEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.BookRelationEntity
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.RecommendationEvidenceEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 

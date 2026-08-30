@@ -1,7 +1,7 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.RecommendationCandidateEntity
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.RecommendationCandidateEntity
 import org.json.JSONArray
 import org.json.JSONObject
 

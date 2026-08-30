@@ -21,6 +21,9 @@ import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.DarkLineGenerationStatus
 import com.xinchen.personallibrary.data.TimelineGenerationResult
+import com.xinchen.personallibrary.data.ViewpointCandidate
+import com.xinchen.personallibrary.infrastructure.local.ViewpointChangeEntity
+import com.xinchen.personallibrary.data.ViewpointEvolutionRepository
 import com.xinchen.personallibrary.data.TimelineRepository
 import com.xinchen.personallibrary.data.UserSettingsStore
 import com.xinchen.personallibrary.data.AgentAction
@@ -97,6 +100,7 @@ data class MainUiState(
     val retrievalQuery: String = "", val retrievalTrace: List<RetrievalTrace> = emptyList(), val toolTrace: List<ToolTrace> = emptyList(), val agentTrace: List<AgentStepTrace> = emptyList(),
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val timelineDarkLines: List<TimelineDarkLine> = emptyList(), val isTimelineLoading: Boolean = false,
+    val viewpointCandidates: List<ViewpointCandidate> = emptyList(), val viewpointConfirmed: List<ViewpointChangeEntity> = emptyList(), val isViewpointLoading: Boolean = false,
     val timelineDarkLineNotice: String? = null,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
@@ -118,6 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val agentRepository = appGraph.agentRepository
     private val citationRepository = appGraph.citationRepository
     private val timelineRepository = appGraph.timelineRepository
+    private val viewpointEvolutionRepository = appGraph.viewpointEvolutionRepository
     private val bookContextSearchRepository = appGraph.bookContextSearchRepository
     private val localToolExecutor = appGraph.localToolExecutor
     private val recommendationRepository = appGraph.recommendationRepository
@@ -720,6 +725,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ) }
     }
 
+    fun refreshViewpoints() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isViewpointLoading = true) }
+            runCatching { viewpointEvolutionRepository.snapshot() }
+                .onSuccess { (candidates, decided) -> _uiState.update { it.copy(isViewpointLoading = false, viewpointCandidates = candidates, viewpointConfirmed = decided) } }
+                .onFailure { error ->
+                    Log.e("XinchenViewpoint", "Viewpoint candidates failed", error)
+                    _uiState.update { it.copy(isViewpointLoading = false) }
+                }
+        }
+    }
+
+    fun confirmViewpointChange(candidate: ViewpointCandidate, type: String, reason: String) {
+        viewModelScope.launch {
+            runCatching { viewpointEvolutionRepository.confirm(candidate, type, reason) }
+                .onSuccess { message("已记录这次观点变化") ; refreshViewpoints() }
+                .onFailure { message("保存观点变化失败：${it.message ?: "未知错误"}") }
+        }
+    }
+
+    fun dismissViewpointCandidate(candidate: ViewpointCandidate, reason: String = "") {
+        viewModelScope.launch {
+            runCatching { viewpointEvolutionRepository.dismiss(candidate, reason) }
+                .onSuccess { refreshViewpoints() }
+                .onFailure { message("操作失败：${it.message ?: "未知错误"}") }
+        }
+    }
+
     fun refreshTimeline() = generateTimeline(force = true, notify = true)
 
     private fun generateTimeline(force: Boolean, notify: Boolean) {
@@ -746,6 +779,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { refreshAndExplainRecommendations(force = force) }
                             .onFailure { error -> Log.e("XinchenRecommendation", "Recommendation refresh after timeline failed", error) }
                     }
+                    refreshViewpoints()
                 }
                 .onFailure { error ->
                     Log.e("XinchenTimeline", "Timeline generation failed", error)

@@ -1,13 +1,13 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.BookRecommendationEntity
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.local.RecommendationBatchEntity
-import com.xinchen.personallibrary.data.local.RecommendationCandidateEntity
-import com.xinchen.personallibrary.data.local.RecommendationEvidenceEntity
-import com.xinchen.personallibrary.data.local.RecommendationFeedbackEntity
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.BookRecommendationEntity
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.RecommendationBatchEntity
+import com.xinchen.personallibrary.infrastructure.local.RecommendationCandidateEntity
+import com.xinchen.personallibrary.infrastructure.local.RecommendationEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.RecommendationFeedbackEntity
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.min

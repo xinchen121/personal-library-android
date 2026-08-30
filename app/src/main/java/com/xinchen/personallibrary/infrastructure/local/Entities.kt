@@ -1,4 +1,4 @@
-package com.xinchen.personallibrary.data.local
+package com.xinchen.personallibrary.infrastructure.local
 
 import androidx.room.Entity
 import androidx.room.Fts4
@@ -259,6 +259,30 @@ data class TimelineFindingEntity(
 
 @Entity(tableName = "timeline_evidence", primaryKeys = ["findingId", "evidenceChunkId"], indices = [Index("evidenceChunkId")])
 data class TimelineEvidenceEntity(val findingId: String, val evidenceChunkId: Long)
+
+@Entity(tableName = "viewpoint_changes", indices = [Index("topic"), Index("changeType")])
+data class ViewpointChangeEntity(
+    @PrimaryKey val id: String,
+    val topic: String,
+    val oldFindingId: String,
+    val newFindingId: String,
+    val oldYearMonth: String,
+    val newYearMonth: String,
+    val changeType: String,
+    val reason: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class TopicFindingRow(
+    val findingId: String,
+    val topic: String,
+    val layer: String,
+    val content: String,
+    val status: String,
+    val yearMonth: String,
+    val startAt: Long,
+    val evidenceText: String?,
+)
 
 @Entity(
     tableName = "timeline_dark_line_entries",

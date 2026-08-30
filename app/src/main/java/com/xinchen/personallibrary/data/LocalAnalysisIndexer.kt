@@ -1,9 +1,9 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.CognitiveEvidenceEntity
-import com.xinchen.personallibrary.data.local.CognitiveRecordEntity
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.CognitiveEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.CognitiveRecordEntity
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
 import java.security.MessageDigest
 
 class LocalAnalysisIndexer(private val dao: LibraryDao) {

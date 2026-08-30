@@ -1,14 +1,14 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.local.EvidenceChunkEntity
-import com.xinchen.personallibrary.data.local.TimelineDarkLineEntryEntity
-import com.xinchen.personallibrary.data.local.TimelineDarkLineEvidenceEntity
-import com.xinchen.personallibrary.data.local.TimelineDarkLineFindingEntity
-import com.xinchen.personallibrary.data.local.TimelineEvidenceEntity
-import com.xinchen.personallibrary.data.local.TimelineFindingEntity
-import com.xinchen.personallibrary.data.local.TimelinePeriodEntity
-import com.xinchen.personallibrary.data.remote.AiGateway
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.EvidenceChunkEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelineDarkLineEntryEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelineDarkLineEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelineDarkLineFindingEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelineEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelineFindingEntity
+import com.xinchen.personallibrary.infrastructure.local.TimelinePeriodEntity
+import com.xinchen.personallibrary.infrastructure.ai.AiGateway
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate

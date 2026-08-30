@@ -1,6 +1,6 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.remote.AiGateway
+import com.xinchen.personallibrary.infrastructure.ai.AiGateway
 import org.json.JSONArray
 import org.json.JSONObject
 

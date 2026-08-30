@@ -3,9 +3,9 @@ package com.xinchen.personallibrary.data
 import com.google.ai.edge.localagents.rag.models.EmbedData
 import com.google.ai.edge.localagents.rag.models.EmbeddingRequest
 import com.google.ai.edge.localagents.rag.models.GeckoEmbeddingModel
-import com.xinchen.personallibrary.data.local.EmbeddingRecordEntity
-import com.xinchen.personallibrary.data.local.EmbeddingTarget
-import com.xinchen.personallibrary.data.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.EmbeddingRecordEntity
+import com.xinchen.personallibrary.infrastructure.local.EmbeddingTarget
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
 import java.io.Closeable
 import java.io.File
 import java.util.Optional

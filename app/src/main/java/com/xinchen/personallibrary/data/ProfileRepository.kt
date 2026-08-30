@@ -1,11 +1,11 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.local.ProfileClaimEntity
-import com.xinchen.personallibrary.data.local.ProfileEvidenceEntity
-import com.xinchen.personallibrary.data.local.ProfileSourceStateEntity
-import com.xinchen.personallibrary.data.local.SyncStateEntity
-import com.xinchen.personallibrary.data.remote.AiGateway
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.ProfileClaimEntity
+import com.xinchen.personallibrary.infrastructure.local.ProfileEvidenceEntity
+import com.xinchen.personallibrary.infrastructure.local.ProfileSourceStateEntity
+import com.xinchen.personallibrary.infrastructure.local.SyncStateEntity
+import com.xinchen.personallibrary.infrastructure.ai.AiGateway
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject

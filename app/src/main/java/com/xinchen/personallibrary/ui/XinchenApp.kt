@@ -67,6 +67,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.xinchen.personallibrary.data.ViewpointCandidate
+import com.xinchen.personallibrary.data.ViewpointEvolutionPolicy
+import com.xinchen.personallibrary.infrastructure.local.ViewpointChangeEntity
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.TimelineDarkLineEntry
@@ -150,8 +153,8 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("thoughts") { ThoughtArchiveScreen(state.libraryReflections, state.thoughts) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
             composable("reader") { ReaderScreen(state.selectedBook, state.selectedRecommendation, state.highlights, state.reflections, state.relatedBooks, state.isLoadingBook, { related -> viewModel.selectBook(related.book) }, { book -> viewModel.setAiBookContext(book); navController.navigate("ai") }) { navController.navigate("record") } }
             composable("record") { RecordScreen(onSave = viewModel::saveThought) }
-            composable("timeline") { TimelineScreen(state.timelinePeriods, state.timelineDarkLines, state.timelineDarkLineNotice, state.isTimelineLoading, viewModel::refreshTimeline) }
-            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }) { navController.navigate("ai_retrieval") } }
+            composable("timeline") { TimelineScreen(state.timelinePeriods, state.timelineDarkLines, state.timelineDarkLineNotice, state.isTimelineLoading, viewModel::refreshTimeline, state.viewpointCandidates, state.viewpointConfirmed, state.isViewpointLoading, viewModel::confirmViewpointChange, { candidate -> viewModel.dismissViewpointCandidate(candidate) }) }
+            composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }, { navController.navigate("ai_retrieval") }, state.personalizationReady, state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.isTimelineLoading, viewModel::syncWeRead, viewModel::refreshTimeline, { navController.navigate("settings") }) }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
             composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
@@ -564,16 +567,16 @@ private fun RecordScreen(onSave: (String, String, String) -> Unit) {
 }
 
 @Composable
-private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<TimelineDarkLine>, darkLineNotice: String?, loading: Boolean, onRefresh: () -> Unit) {
+private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<TimelineDarkLine>, darkLineNotice: String?, loading: Boolean, onRefresh: () -> Unit, viewpointCandidates: List<ViewpointCandidate>, viewpointConfirmed: List<ViewpointChangeEntity>, viewpointLoading: Boolean, onConfirmViewpoint: (ViewpointCandidate, String, String) -> Unit, onDismissViewpoint: (ViewpointCandidate) -> Unit) {
     var mode by rememberSaveable { mutableStateOf("总览") }
 
     Page(
-        if (mode == "总览") "翻阅你的月度长卷" else "沿着五条暗线慢慢阅读自己",
+        when (mode) { "总览" -> "翻阅你的月度长卷"; "观点演变" -> "一个问题，看见自己怎么变"; else -> "沿着五条暗线慢慢阅读自己" },
         "思想时间轴",
-        if (mode == "总览") "每个月一篇有标题的小传，主线与次要主题自然交融。" else "每条暗线都有自己的标题，并只在有证据的月份留下深度记录。",
+        when (mode) { "总览" -> "每个月一篇有标题的小传，主线与次要主题自然交融。"; "观点演变" -> "只有你确认过的变化才会成为演变节点。"; else -> "每条暗线都有自己的标题，并只在有证据的月份留下深度记录。" },
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp).background(Color(0xFFEFE9DC), RoundedCornerShape(16.dp)).padding(4.dp)) {
-            listOf("总览大厅", "细流长廊").forEach { item ->
+            listOf("总览大厅", "观点演变", "细流长廊").forEach { item ->
                 Text(
                     item,
                     Modifier.weight(1f).clickable { mode = if (item == "总览大厅") "总览" else item }.background(if ((mode == "总览" && item == "总览大厅") || mode == item) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).padding(vertical = 11.dp),
@@ -587,8 +590,84 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
 
         if (mode == "总览") {
             TimelineOverview(periods, loading, onRefresh)
+        } else if (mode == "观点演变") {
+            ViewpointEvolutionScreen(viewpointCandidates, viewpointConfirmed, viewpointLoading, onConfirmViewpoint, onDismissViewpoint)
         } else {
             DarkLineGallery(darkLines, darkLineNotice, loading, onRefresh)
+        }
+    }
+}
+
+@Composable
+private fun ViewpointEvolutionScreen(candidates: List<ViewpointCandidate>, confirmed: List<ViewpointChangeEntity>, loading: Boolean, onConfirm: (ViewpointCandidate, String, String) -> Unit, onDismiss: (ViewpointCandidate) -> Unit) {
+    if (loading) {
+        Text("正在对照不同时期的表达…", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        return
+    }
+    if (candidates.isEmpty() && confirmed.isEmpty()) {
+        Card(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(17.dp)) {
+                Text("还没有可对照的观点", color = Ink, fontWeight = FontWeight.Bold)
+                Text("同一主题在不同月份留下表达后，这里会把它们并排展示，由你确认是否真的发生了变化。", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 7.dp))
+            }
+        }
+        return
+    }
+    if (candidates.isNotEmpty()) {
+        Text("可能发生的变化", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
+        Text("AI 只负责把两期表达并排；是否真的变了，由你判断。", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+    candidates.forEach { candidate -> ViewpointCandidateCard(candidate, onConfirm, onDismiss) }
+    if (confirmed.isNotEmpty()) {
+        Text("你确认过的变化", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp))
+    }
+    confirmed.forEach { change -> ViewpointConfirmedCard(change) }
+}
+
+@Composable
+private fun ViewpointCandidateCard(candidate: ViewpointCandidate, onConfirm: (ViewpointCandidate, String, String) -> Unit, onDismiss: (ViewpointCandidate) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(candidate.topic, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("当时 · ${candidate.old.yearMonth}", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+            Text(candidate.old.content, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("最近 · ${candidate.new.yearMonth}", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+            Text(candidate.new.content, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("原始依据：${candidate.new.evidenceText.take(80)}${if (candidate.new.evidenceText.length > 80) "…" else ""}", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+            if (expanded) {
+                OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth().padding(top = 9.dp), placeholder = { Text("补充变化的原因（可选）") }, minLines = 1, maxLines = 3, shape = RoundedCornerShape(12.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("深化" to ViewpointEvolutionPolicy.TYPE_DEEPENED, "动摇" to ViewpointEvolutionPolicy.TYPE_SHAKEN, "修正" to ViewpointEvolutionPolicy.TYPE_REVISED, "推翻" to ViewpointEvolutionPolicy.TYPE_OVERTURNED).forEach { (label, type) ->
+                        Button(onClick = { onConfirm(candidate, type, reason); expanded = false; reason = "" }, shape = RoundedCornerShape(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 5.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(label, fontSize = 12.sp) }
+                    }
+                    Button(onClick = { onDismiss(candidate); expanded = false; reason = "" }, shape = RoundedCornerShape(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 5.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEFE9DC))) { Text("不是变化", fontSize = 12.sp, color = Muted) }
+                }
+            } else {
+                Text("这是否代表你的想法发生了变化？", color = Ink, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp).clickable { expanded = true })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewpointConfirmedCard(change: ViewpointChangeEntity) {
+    val label = when (change.changeType) {
+        ViewpointEvolutionPolicy.TYPE_DEEPENED -> "深化"
+        ViewpointEvolutionPolicy.TYPE_SHAKEN -> "动摇"
+        ViewpointEvolutionPolicy.TYPE_REVISED -> "修正"
+        ViewpointEvolutionPolicy.TYPE_OVERTURNED -> "推翻"
+        else -> "不是变化"
+    }
+    Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F4EC))) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(change.topic, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(label, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("${change.oldYearMonth} → ${change.newYearMonth}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+            if (change.reason.isNotBlank()) Text(change.reason, color = Ink, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }
@@ -869,12 +948,13 @@ internal fun bookContextDraft(title: String?, currentDraft: String): String {
     return if (prefix.isBlank()) question else prefix + question
 }
 
-@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, answerMode: String, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, contextBook: Book?, onClearContext: () -> Unit, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit) {
+@Composable private fun AiScreen(embeddedCount: Int, messages: List<ChatMessage>, pendingMessage: String?, answer: String?, uncertainty: String?, answerMode: String, error: String?, answering: Boolean, activeToolName: String?, hasTrace: Boolean, modelName: String, contextBook: Book?, onClearContext: () -> Unit, onSearch: (String) -> Unit, onEndConversation: () -> Unit, onCitationClick: (String) -> Unit, onOpenTrace: () -> Unit, personalizationReady: Boolean = true, hasWeReadKey: Boolean = false, hasAiKey: Boolean = false, isSyncing: Boolean = false, timelineLoading: Boolean = false, onSyncWeRead: () -> Unit = {}, onGenerateTimeline: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(contextBook?.id) { query = bookContextDraft(contextBook?.title, query) }
     val mentionPrefix = contextBook?.title?.let(::bookMentionPrefix).orEmpty()
     val hasQuestionText = query.removePrefix(mentionPrefix).isNotBlank()
     Page("和 $modelName 聊聊", "AI 对话", "它会结合你的本地检索结果、长期画像和近期对话回答。检索过程放在独立页面。") {
+        if (!personalizationReady) PersonalizationReadinessCard(hasWeReadKey, hasAiKey, isSyncing, timelineLoading, onSyncWeRead, onGenerateTimeline, onOpenSettings)
         contextBook?.let { book ->
             Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFFF1E8D3), RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("当前书籍：《${book.title}》", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -910,6 +990,30 @@ internal fun bookContextDraft(title: String?, currentDraft: String): String {
         if (messages.isNotEmpty()) Text("结束本轮并沉淀到知识库  →", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 13.dp).clickable { onEndConversation() })
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp), placeholder = { Text("输入消息，继续追问…") }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(17.dp))
         Button(onClick = { val value = query.trim(); query = mentionPrefix; onSearch(value) }, enabled = hasQuestionText && !answering, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (answering) "正在回答" else "发送") }
+    }
+}
+
+@Composable
+private fun PersonalizationReadinessCard(hasWeReadKey: Boolean, hasAiKey: Boolean, isSyncing: Boolean, timelineLoading: Boolean, onSyncWeRead: () -> Unit, onGenerateTimeline: () -> Unit, onOpenSettings: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) {
+        Column(Modifier.padding(16.dp)) {
+            Text("先让图书馆认识你", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("个性化回答需要两步准备。完成后再问一次试试。", color = Ink, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("① 同步微信读书", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hasWeReadKey) "导入书架、划线和想法" else "先在设置中连接微信读书", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+                Button(onClick = { if (hasWeReadKey) onSyncWeRead() else onOpenSettings() }, enabled = !isSyncing, shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (isSyncing) "同步中…" else if (hasWeReadKey) "同步" else "去设置", fontSize = 12.sp) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("② 生成思想时间轴", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hasAiKey) "AI 会按月份整理一篇谨慎的小传" else "需要先在设置中填写 AI Key", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+                Button(onClick = { if (hasAiKey) onGenerateTimeline() else onOpenSettings() }, enabled = !timelineLoading, shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (timelineLoading) "生成中…" else "生成", fontSize = 12.sp) }
+            }
+        }
     }
 }
 
