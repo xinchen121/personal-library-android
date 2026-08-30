@@ -15,9 +15,11 @@ class DailyRecallPolicyTest {
     @Test
     fun freshRecordsAreNotEligibleAndEmptyPoolYieldsNull() {
         val fresh = Entry("a", DailyRecallPolicy.KIND_THOUGHT, "昨天刚写的记录", today.toEpochDay() * 86_400, null, "")
-        assertNull(DailyRecallPolicy.pick(listOf(fresh), today))
         assertNull(DailyRecallPolicy.pick(emptyList(), today))
         assertNull(DailyRecallPolicy.pick(listOf(Entry("b", DailyRecallPolicy.KIND_THOUGHT, "   ", 1L, null, "")), today))
+        // 新用户语料整体还新：回退到最早一条，而不是让召回卡长期空白
+        val fallback = DailyRecallPolicy.pick(listOf(fresh, Entry("c", DailyRecallPolicy.KIND_THOUGHT, "今天的另一条", today.toEpochDay() * 86_400 + 100, null, "")), today)
+        assertEquals("a", fallback?.recallId)
     }
 
     @Test

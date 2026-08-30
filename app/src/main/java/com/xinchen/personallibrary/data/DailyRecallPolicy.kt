@@ -30,9 +30,14 @@ object DailyRecallPolicy {
     }
 
     fun <T : Candidate> pick(pool: List<T>, today: LocalDate, minAgeDays: Long = 14): T? {
-        val eligible = pool.filter { it.recallContent.isNotBlank() && it.recallAtSeconds > 0 && isOldEnough(it.recallAtSeconds, today, minAgeDays) }
+        val eligible = pool.filter { it.recallContent.isNotBlank() && it.recallAtSeconds > 0 }
         if (eligible.isEmpty()) return null
-        return eligible.maxBy { stableScore(it.recallId, today) }
+        // 优先“足够老”的记录；语料整体都还新时（新用户头两周），回退到最早的一条，
+        // 保证召回卡不因为门槛而长期空白。
+        return eligible.filter { isOldEnough(it.recallAtSeconds, today, minAgeDays) }
+            .takeIf { it.isNotEmpty() }
+            ?.maxBy { stableScore(it.recallId, today) }
+            ?: eligible.minBy { it.recallAtSeconds }
     }
 
     fun isOldEnough(occurredAtSeconds: Long, today: LocalDate, minAgeDays: Long): Boolean {
