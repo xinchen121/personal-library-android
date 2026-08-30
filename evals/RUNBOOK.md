@@ -8,7 +8,27 @@
 2. 使用的供应商 Key 与日常相同；每轮跑分记录模型与供应商。
 3. 语料锚点核对：BASELINE.yaml 主题锚点对应的证据仍在本机；缺失则该题记 SKIP。
 
-## 跑分步骤（每题）
+## 跑分方式（推荐：设备端跑分器，一次跑完 20 题）
+
+前置：验收设备上已安装沙箱包并完成同步与时间轴生成（个性化就绪）。
+
+```bash
+./gradlew assembleSandboxDebug assembleSandboxDebugAndroidTest
+adb install -r app/build/outputs/apk/sandboxDebug/app-sandboxDebug.apk
+adb install -r app/build/outputs/apk/androidTest/sandboxDebug/app-sandboxDebug-androidTest.apk
+adb shell am instrument -w \
+  -e class com.xinchen.personallibrary.EvalRunnerInstrumentedTest \
+  com.xinchen.personallibrary.testsandbox.test/androidx.test.runner.AndroidJUnitRunner
+adb pull /sdcard/Android/data/com.xinchen.personallibrary.testsandbox/files/eval-results-<ts>.json evals/results/
+```
+
+注意：不要用 `./gradlew connectedAndroidTest` 跑跑分器——gradle 通道结束后会卸载应用，
+Key 和语料一起丢失。改题后运行 `evals/BASELINE.yaml → androidTest assets/eval-baseline.json`
+的导出（见仓库脚本或手工同步）。
+
+## 人工抽查（每题）
+
+跑分器给出路由与证据来源；以下维度仍需人工对答案判定：
 
 1. 在 AI 对话页原样输入 `question`。
 2. 打开「工具与检索过程」，截图或抄录：路由决策、召回候选数、实际发送证据数、
