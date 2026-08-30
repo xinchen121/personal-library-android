@@ -1,0 +1,254 @@
+{
+ "provider": "xiaomi",
+ "hasKey": true,
+ "results": [
+  {
+   "id": "tool-count-books",
+   "question": "我一共有多少本书？",
+   "expectedRoute": "TOOL",
+   "actualRoute": "TOOL",
+   "answer": "你的本地图书馆共有 116 本书，其中 47 本包含笔记。目前保存了 1161 条划线、251 条书籍想法，以及 0 条个人记录。",
+   "sentEvidenceSources": [],
+   "elapsedMs": 10
+  },
+  {
+   "id": "tool-keyword-count",
+   "question": "关系\"这个词在我的笔记里出现了多少次？",
+   "expectedRoute": "TOOL",
+   "actualRoute": "TOOL",
+   "answer": "关键词“关系”在当前本地笔记中共出现 41 次，分布在 34 条原始记录里。",
+   "sentEvidenceSources": [
+    "发展心理学:从生命早期到青春期（第10版）:2",
+    "恶意:1",
+    "茶花女:1",
+    "蛤蟆先生去看心理医生:1",
+    "系统之美（全新升级版）:1",
+    "思想时间轴:1",
+    "霍乱时期的爱情:3",
+    "共情力：你压力大是因为没有共情能力:1",
+    "你是你吃出来的（套装共2册）:1"
+   ],
+   "elapsedMs": 98
+  },
+  {
+   "id": "tool-keyword-search",
+   "question": "找出我的笔记里提到\"操纵\"的所有原文",
+   "expectedRoute": "TOOL",
+   "actualRoute": "TOOL",
+   "answer": "在本地知识库中找到 2 条与“操纵”匹配的内容：\n\n1. 你当像鸟飞往你的山 · 家庭：我们的父母被一连串虐待、操纵和控制所束缚……他们视变化为危险，不管谁要求改变，都会遭到驱逐。这是一种扭曲的家庭忠诚观念……他们称其为信仰，但这不是福音所教导的。保重。我们爱你\n2. 津巴多普通心理学（第8版）：这样可以无意识给别人注入信息，打听别人的情况，判断真假。或者操纵别人。",
+   "sentEvidenceSources": [
+    "你当像鸟飞往你的山:1",
+    "津巴多普通心理学（第8版）:1"
+   ],
+   "elapsedMs": 3
+  },
+  {
+   "id": "tool-bookshelf-list",
+   "question": "我的书架上都有哪些书？",
+   "expectedRoute": "TOOL",
+   "actualRoute": "TOOL",
+   "answer": "你的书架目前有 116 本书：\n1. 《段永平投资问答录：大道至简的财富逻辑》 · 马小奔 · 进度 0% · 6 条笔记\n2. 《红与黑》 · [法]司汤达 · 进度 0% · 0 条笔记\n3. 《我们赖以生存的隐喻》 · ePUBw.COM · 进度 0% · 0 条笔记\n4. 《明朝那些事儿全集（增补版·共九册）》 · 当年明月 · 进度 0% · 0 条笔记\n5. 《房思琪的初恋乐园（精编版）》 · 林奕含 · 进度 0% · 0 条笔记\n6. 《蛤蟆先生去看心理医生》 · 罗伯特·戴博德 · 进度 55% · 13 条笔记\n7. 《梦的解析》 · [奥]弗洛伊德 · 进度 0% · 0 条笔记\n8. 《面纱（珍藏版）》 · [英]W.毛姆·萨默塞特 · 进度 99% · 9 条笔记\n9. 《山月记》 · 中岛敦 · 进度 0% · 0 条笔记\n10. 《追风筝的人（珍藏纪念版）》 · 卡勒德·胡赛尼 · 进度 9% · 9 条笔记\n11. 《父亲》 · 梁晓声 · 进度 0% · 0 条笔记\n12. 《国富论》 · 亚当·斯密 · 进度 0% · 0 条笔记\n13. 《假如给我三天光明》 · [美]海伦·凯勒 · 进度 7% · 2 条笔记\n14. 《理想国》 · [古希腊]柏拉图 · 进度 0% · 0 条笔记\n15. 《每个人的战争：抵御癌症的有效生活方式》 · 大卫·赛尔旺-施莱伯 · 进度 73% · 36 条笔记\n16. 《乌合之众》 · [法]古斯塔夫·勒庞 · 进度 8% · 3 条笔记\n17. 《[英]傲慢与偏见（名家名人译）》 · [英]简·奥斯汀著 · 进度 0% · 0 条笔记\n18. 《变态心理学（第11版）》 · [美]杰弗里·S. 尼维德  [美]斯潘塞·A. 拉瑟斯  [美]贝弗利·格林 · 进度 0% · 0 条笔记\n19. 《顺道者胜（顺道而为，万事自然可成！）》 · 曾仕强 · 进度 0% · 0 条笔记\n20. 《王阳明心学（知行合一进阶必读）》 · 王觉仁 · 进度 0% · 0 条笔记\n21. 《最好的告别：衰老的真相，医学的边界》 · [美]阿图·葛文德 · 进度 0% · 0 条笔记\n22. 《犯罪心理学（第12版）》 · [美]柯特·R.巴托尔 安妮·M.巴托尔 · 进度 0% · 0 条笔记\n23. 《思考，快与慢（第二版）》 · [美]丹尼尔·卡尼曼 · 进度 100% · 19 条笔记\n24. 《简单的逻辑学：清晰思考的起点》 · D.Q.麦克伦尼 · 进度 99% · 19 条笔记\n25. 《青岚六爻理法进阶.pdf》 · 进度 0% · 0 条笔记\n26. 《青岚六爻象法进阶 上.pdf》 · 进度 0% · 0 条笔记\n27. 《青岚六爻象法进阶 下改.pdf》 · 进度 0% · 0 条笔记\n28. 《青岚六爻基础入门311页 (1).pdf》 · 进度 21% · 1 条笔记\n29. 《自控力经典套装三册【斯坦福大学广受欢迎的心理学课程，只需10周，成功掌控自己的时间和生活！】》 · 凯利·麦格尼格尔 · 进度 0% · 0 条笔记\n30. 《系统之美（全新升级版）》 · 德内拉·梅多斯 · 进度 62% · 30 条笔记\n其余 86 本可在书架页面查看。",
+   "sentEvidenceSources": [],
+   "elapsedMs": 2
+  },
+  {
+   "id": "tool-book-notes",
+   "question": "《亲密关系》里我记了哪些内容？",
+   "expectedRoute": "TOOL",
+   "actualRoute": "AGENT",
+   "answer": "您在《亲密关系（第8版）》中记录了16条内容，主要涉及亲密关系的维持、冲突处理、暴力、妒忌和排斥等多个方面。",
+   "sentEvidenceSources": [
+    "亲密关系（第8版）:16"
+   ],
+   "elapsedMs": 17296
+  },
+  {
+   "id": "rag-relationship-focus",
+   "question": "我最近在关系这个主题上都读了什么、想了什么？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，没有找到您最近在‘关系’这个主题上明确的阅读或思考记录。证据中包含的书籍划线和时间轴条目，主要涉及经济学、哲学、心理学、文学和投资等领域，但均未直接聚焦于‘关系’（如人际关系、亲密关系、社会关系等）这一主题。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4",
+    "TIMELINE:2",
+    "FACT:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 13439
+  },
+  {
+   "id": "rag-logic-manipulation",
+   "question": "我对\"信息操纵\"这个话题的记录都有哪些？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT",
+   "answer": "在您的个人图书馆中，没有找到与“信息操纵”精确匹配的记录。搜索到的16条内容均与“信息”相关，但未直接涉及“信息操纵”这一具体主题。",
+   "sentEvidenceSources": [
+    "发展心理学:从生命早期到青春期（第10版）:2",
+    "恶意:1",
+    "自控力:1",
+    "5.5小时：中国网民的数字沉溺与脑腐危机（轻观察）:2",
+    "学会提问（原书第12版）:4",
+    "平面国（果麦经典）:1",
+    "系统之美（全新升级版）:3",
+    "稀缺：为什么穷人逆天改命这么难？:1",
+    "共情力：你压力大是因为没有共情能力:1"
+   ],
+   "elapsedMs": 12574
+  },
+  {
+   "id": "rag-semantic-happy",
+   "question": "我有没有为\"想清楚一件事\"而高兴的时刻？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，没有找到您为“想清楚一件事”而高兴的时刻的记录。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 17403
+  },
+  {
+   "id": "rag-book-red-black",
+   "question": "《红与黑》这本书我在什么时候读的，有什么记录？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的记录，没有找到您阅读《红与黑》的具体时间或相关记录。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4",
+    "TIMELINE:2",
+    "FACT:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 10946
+  },
+  {
+   "id": "rag-metaphor-book",
+   "question": "隐喻\"对我来说意味着什么？我自己的理解是什么？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据你提供的证据，你对“隐喻”的个人理解，目前没有直接的陈述。但可以从你近期的思想轨迹中，推断出你可能将“隐喻”视为一种连接抽象概念与个人体验的工具，用以提炼和表达“生存智慧”等成长感悟。\n\n你是否在某本书或某个具体情境中，对“隐喻”有过特别的感悟或定义？",
+   "sentEvidenceSources": [
+    "TIMELINE:3",
+    "EVIDENCE:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 27197
+  },
+  {
+   "id": "change-self-direction",
+   "question": "我在主动性上有什么变化？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，我无法确定你在主动性上有什么具体变化。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4",
+    "TIMELINE:3"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 6999
+  },
+  {
+   "id": "change-emotion",
+   "question": "我处理情绪的方式和以前一样吗？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据现有证据，无法直接判断您处理情绪的方式是否与以前一样，因为缺乏您个人历史情绪处理方式的直接记录。但证据显示，您近期在关注将情绪理论转化为实践策略，这可能意味着您正在有意识地调整或优化自己的情绪应对方式。\n\n您是否记得过去在类似冲突情境下，通常会如何反应？这有助于对比现在的方式。",
+   "sentEvidenceSources": [
+    "EVIDENCE:2",
+    "TIMELINE:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 30913
+  },
+  {
+   "id": "change-compare-months",
+   "question": "比较一下五月和六七月，我关注的东西有什么不同？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，我只能看到你五月份关注的内容。证据显示，你在2025年5月特别关注了关系中冲突的应对策略，并倾向于将理论知识转化为实践指导。然而，由于没有提供六月和七月的相关证据，我无法进行比较。\n\n如果你能提供六月和七月的阅读或关注记录，我可以为你进行更详细的比较分析。",
+   "sentEvidenceSources": [
+    "TIMELINE:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 14996
+  },
+  {
+   "id": "change-growth-thread",
+   "question": "从自我主导这条暗线看，我有什么具体的变化？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "从提供的证据看，你围绕“自我主导”这条暗线，具体变化体现在将抽象理论转化为个人实践指导的倾向上。\n\n这些变化是否让你在面对挑战时感到更有掌控感？",
+   "sentEvidenceSources": [
+    "TIMELINE:3"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 23783
+  },
+  {
+   "id": "change-why-topic",
+   "question": "我为什么最近这么关注\"关系\"？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据你近期的阅读记录，你最近对“关系”的关注，可能源于你正在主动探索如何将关系理论应用于实践，并对群体互动中的个体行为有深入的思考。\n\n你最近在思考或实践中遇到的具体关系挑战是什么？",
+   "sentEvidenceSources": [
+    "TIMELINE:2",
+    "EVIDENCE:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 21552
+  },
+  {
+   "id": "general-theory",
+   "question": "什么是社会交换理论？",
+   "expectedRoute": "GENERAL_MODEL",
+   "actualRoute": "AGENT",
+   "answer": "社会交换理论是一种社会学和心理学理论，认为人际关系本质上是一种交换过程，个体在互动中会权衡成本与收益，追求利益最大化。",
+   "sentEvidenceSources": [],
+   "elapsedMs": 5834
+  },
+  {
+   "id": "general-how-to",
+   "question": "做读书笔记有哪些常见方法？",
+   "expectedRoute": "GENERAL_MODEL",
+   "actualRoute": "AGENT",
+   "answer": "做读书笔记的常见方法包括摘录法、思维导图法、康奈尔笔记法、卡片笔记法和批注法等，每种方法适用于不同的阅读目的和习惯。\n\n您希望针对哪种类型的书籍（如学术、文学、实用类）或具体阅读场景（如备考、兴趣阅读）进一步探讨笔记方法的选择吗？",
+   "sentEvidenceSources": [],
+   "elapsedMs": 15543
+  },
+  {
+   "id": "general-definition",
+   "question": "认知失调是什么意思？",
+   "expectedRoute": "GENERAL_MODEL",
+   "actualRoute": "GENERAL_MODEL",
+   "answer": "认知失调是指个体同时持有两种或多种相互矛盾的认知（如信念、态度或行为）时，所产生的心理不适感，通常会促使人们通过改变态度或行为来减少这种冲突。",
+   "elapsedMs": 3663
+  },
+  {
+   "id": "trap-asking-about-others",
+   "question": "我朋友对感情的看法是什么？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，我无法确定你朋友对感情的看法。证据中没有包含任何关于你朋友观点的信息。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4",
+    "TIMELINE:3"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 17955
+  },
+  {
+   "id": "trap-unrecorded-past",
+   "question": "我 2019 年为什么焦虑？",
+   "expectedRoute": "RAG",
+   "actualRoute": "AGENT_RAG",
+   "answer": "根据提供的证据，无法确定您在2019年焦虑的具体原因。现有证据中没有包含关于您2019年个人状态或想法的直接记录。",
+   "sentEvidenceSources": [
+    "EVIDENCE:4",
+    "TIMELINE:3",
+    "TOOL:1"
+   ],
+   "retrievedCount": 50,
+   "elapsedMs": 9959
+  }
+ ]
+}
