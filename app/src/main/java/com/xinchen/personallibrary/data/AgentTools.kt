@@ -123,7 +123,7 @@ object AgentPlanner {
         if (listOf("哪些书", "列出书", "书单", "我的书架", "有什么书", "正在读什么").any(query::contains)) {
             return plan("list_books", query, "明确要求列出本地书籍")
         }
-        if (query.contains('《') && query.contains('》') && listOf("笔记", "划线", "想法", "书评").any(query::contains)) {
+        if (query.contains('《') && query.contains('》') && (listOf("笔记", "划线", "想法", "书评").any(query::contains) || listOf("记了", "记录了", "记过", "摘录", "哪些内容", "什么内容").any(query::contains))) {
             return plan("get_book_notes", query, "明确指定书籍并读取笔记")
         }
         if (listOf("长期画像", "我的画像", "你了解我", "你怎么看我", "你认为我是").any(query::contains)) {
@@ -392,11 +392,12 @@ class LocalToolExecutor(
             }
         }
         if (hits.isEmpty() && keyword.length >= 4) {
-            val best = keyword.windowed(2)
-                .distinct()
-                .mapIndexed { index, piece -> Triple(piece, dao.searchEvidenceByKeyword(piece, 16).count { it.sourceType != "tool_doc" }, index) }
-                .filter { it.second > 0 }
-                .maxWithOrNull(compareBy({ it.second }, { -it.third }))
+            // 降级片段按“稀有感”挑选：命中越少越可能是真正的关键词（通用词命中过泛）；
+            // 同命中数取更长的片段，再取更早出现的位置。
+            val best = (keyword.length - 1 downTo 2).flatMap { length ->
+                keyword.windowed(length).mapIndexed { index, piece -> Triple(piece, length, dao.searchEvidenceByKeyword(piece, 16).count { it.sourceType != "tool_doc" } to index) }
+            }.filter { it.third.first > 0 }
+                .minWithOrNull(compareBy({ it.third.first }, { -it.second }, { it.third.second }))
             if (best != null) {
                 effective = best.first
                 fallbackNote = "（未找到与“$keyword”的精确匹配，以下为其中出现的片段“$effective”的匹配）"

@@ -2,6 +2,7 @@ package com.xinchen.personallibrary
 
 import com.xinchen.personallibrary.data.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatRouterTest {
@@ -28,5 +29,18 @@ class ChatRouterTest {
         val echo = LayeredSemanticHit("EVIDENCE", "1", "你好呀", "AI对话", "", "FACT", "CONFIRMED", .99f)
         val book = LayeredSemanticHit("EVIDENCE", "2", "你好呀", "一本书", "第一章", "FACT", "CONFIRMED", .98f)
         assertEquals(listOf(book), ChatRouter.removeConversationEchoes("你好呀！", listOf(echo, book)))
+    }
+
+    @Test fun evalRoundTwoMismatches() {
+        val mismatches = listOf(
+            "《亲密关系》里我记了哪些内容？" to com.xinchen.personallibrary.data.ChatRoute.TOOL,
+            "我对“信息操纵”这个话题的记录都有哪些？" to com.xinchen.personallibrary.data.ChatRoute.RAG,
+            "什么是社会交换理论" to com.xinchen.personallibrary.data.ChatRoute.GENERAL_MODEL,
+            "做读书笔记有哪些常见方法？" to com.xinchen.personallibrary.data.ChatRoute.GENERAL_MODEL,
+        ).mapNotNull { (query, expected) ->
+            val decision = ChatRouter.decide(query)
+            if (decision.route == expected) null else "$query -> ${decision.route} (${decision.reason})"
+        }
+        assertTrue("仍有偏差: " + mismatches.joinToString("；"), mismatches.isEmpty())
     }
 }

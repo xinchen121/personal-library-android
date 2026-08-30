@@ -794,6 +794,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             .onFailure { error -> Log.e("XinchenRecommendation", "Recommendation refresh after timeline failed", error) }
                     }
                     refreshViewpoints()
+                    launch {
+                        runCatching {
+                            repository.rebuildAnalysisIndex()
+                            generateEmbeddings(showResult = false)
+                        }.onFailure { error -> Log.e("XinchenTimeline", "Post-timeline reindex failed", error) }
+                    }
                 }
                 .onFailure { error ->
                     Log.e("XinchenTimeline", "Timeline generation failed", error)
