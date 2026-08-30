@@ -50,6 +50,7 @@ object RetrievalPolicy {
         hit.layer == "TOOL" -> 2
         hit.layer == "OPINION" -> 4
         hit.layer == "FACT" -> 3
+        hit.layer == "TIMELINE" -> 3
         else -> 1
     }
 

@@ -405,7 +405,7 @@ interface LibraryDao {
     @Query("""
         SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content,
                e.contentHash AS contentHash, e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle,
-               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' ELSE 'EVIDENCE' END AS layer, 'CONFIRMED' AS status
+               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' WHEN e.sourceType = 'timeline_finding' THEN 'TIMELINE' ELSE 'EVIDENCE' END AS layer, 'CONFIRMED' AS status
         FROM evidence_chunks e
         LEFT JOIN embedding_records v ON v.ownerType = 'EVIDENCE' AND v.ownerId = CAST(e.id AS TEXT) AND v.modelName = :model
         WHERE v.ownerId IS NULL OR v.contentHash != e.contentHash
@@ -430,7 +430,7 @@ interface LibraryDao {
     @Query("""
         SELECT 'EVIDENCE' AS ownerType, CAST(e.id AS TEXT) AS ownerId, e.content AS content, COALESCE(e.bookId, '') AS bookId,
                e.bookTitle AS bookTitle, e.chapterTitle AS chapterTitle,
-               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' ELSE 'EVIDENCE' END AS layer,
+               CASE WHEN e.sourceType = 'tool_doc' THEN 'TOOL' WHEN e.sourceType = 'timeline_finding' THEN 'TIMELINE' ELSE 'EVIDENCE' END AS layer,
                'CONFIRMED' AS status, v.vector AS vector
         FROM evidence_chunks e
         JOIN embedding_records v ON v.ownerType = 'EVIDENCE' AND v.ownerId = CAST(e.id AS TEXT) AND v.modelName = :model AND v.contentHash = e.contentHash

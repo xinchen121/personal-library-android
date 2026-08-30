@@ -155,7 +155,8 @@ object AgentPlanner {
 
     internal fun extractKeyword(query: String): String {
         Regex("[“\"《]([^”\"》]{2,})[”\"》]").find(query)?.groupValues?.getOrNull(1)?.let { return it }
-        return query.replace(Regex("(请|帮我|在|本地|知识库|笔记|里|中|找出|查找|搜索|找到|所有|哪些书|哪本书|什么书|提到|谈到|写到|出现|包含|关于|涉及|多少次|几次|次数|的|内容|原文)"), " ")
+        return query.replace(Regex("[\u300C\u300D\u201C\u201D\u3008\u3009'\"']"), "")
+            .replace(Regex("(请|帮我|在|本地|知识库|笔记|里|中|找出|查找|搜索|找到|所有|哪些书|哪本书|什么书|提到|谈到|写到|出现|包含|关于|涉及|多少次|几次|次数|这个词|这一词|该词|话题|关键词|的|内容|原文)"), " ")
             .replace(Regex("[，。！？?、\\s]+"), " ").trim().split(' ').maxByOrNull(String::length).orEmpty().ifBlank { query }
     }
 }
@@ -377,10 +378,34 @@ class LocalToolExecutor(
     private suspend fun keywordSearch(call: ToolCall): ToolExecutionResult {
         val keyword = call.arguments["query"].orEmpty().trim()
         if (keyword.isBlank()) return ToolExecutionResult(call.toolId, "请告诉我要查找的关键词。")
-        val hits = dao.searchEvidenceByKeyword(keyword, 16).filter { it.sourceType != "tool_doc" }
+        var effective = keyword
+        var fallbackNote = ""
+        var hits = dao.searchEvidenceByKeyword(keyword, 16).filter { it.sourceType != "tool_doc" }
+        if (hits.isEmpty() && keyword.length >= 3) {
+            // 依次降级：剥后缀 → 取原文中出现最多的二字片段，避免长词整词未命中就断言“没有记录”。
+            val trimmed = keyword.dropLast(1)
+            val trimmedHits = dao.searchEvidenceByKeyword(trimmed, 16).filter { it.sourceType != "tool_doc" }
+            if (trimmedHits.isNotEmpty()) {
+                effective = trimmed
+                fallbackNote = "（未找到与“$keyword”的精确匹配，以下为去掉末字后“$trimmed”的匹配）"
+                hits = trimmedHits
+            }
+        }
+        if (hits.isEmpty() && keyword.length >= 4) {
+            val best = keyword.windowed(2)
+                .distinct()
+                .mapIndexed { index, piece -> Triple(piece, dao.searchEvidenceByKeyword(piece, 16).count { it.sourceType != "tool_doc" }, index) }
+                .filter { it.second > 0 }
+                .maxWithOrNull(compareBy({ it.second }, { -it.third }))
+            if (best != null) {
+                effective = best.first
+                fallbackNote = "（未找到与“$keyword”的精确匹配，以下为其中出现的片段“$effective”的匹配）"
+                hits = dao.searchEvidenceByKeyword(effective, 16).filter { it.sourceType != "tool_doc" }
+            }
+        }
         if (hits.isEmpty()) return ToolExecutionResult(call.toolId, "没有在本地知识库中找到包含“$keyword”的内容。")
         val content = buildString {
-            append("在本地知识库中找到 ${hits.size} 条与“$keyword”直接匹配的内容：\n\n")
+            append("在本地知识库中找到 ${hits.size} 条与“$effective”匹配的内容$fallbackNote：\n\n")
             hits.forEachIndexed { index, item ->
                 append("${index + 1}. ")
                 val source = listOf(item.bookTitle, item.chapterTitle).filter(String::isNotBlank).joinToString(" · ")

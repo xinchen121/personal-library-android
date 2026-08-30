@@ -110,4 +110,10 @@ class AgentPlannerTest {
         )
         assertFalse(validation.isValid)
     }
+
+    @Test fun extractKeywordStripsQuotesAndMeasurePhrases() {
+        assertEquals("关系", AgentPlanner.extractKeyword("\"关系\"这个词"))
+        assertEquals("孤独", AgentPlanner.extractKeyword("找出所有提到“孤独”的内容"))
+        assertTrue(AgentPlanner.extractKeyword("统计“自由”出现的次数").contains("自由"))
+    }
 }

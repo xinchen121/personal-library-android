@@ -89,4 +89,25 @@ class EmbeddedSearchDaoInstrumentedTest {
         assertEquals("我在亲密关系里学到过什么？", messages.single().content)
         assertTrue(repository.currentConversationId().isNotBlank())
     }
+
+    @Test
+    fun timelineFindingsEnterEvidencePoolAsTimelinelayer() = runBlocking {
+        val dao = database.libraryDao()
+        dao.insertTimelinePeriods(
+            listOf(com.xinchen.personallibrary.infrastructure.local.TimelinePeriodEntity(id = "month:2025-05", startAt = 1_740_000_000, endAt = 1_742_000_000, title = "五月", dominantState = "自我成长", summary = "摘要", confidence = 0.8f, topics = "关系", yearMonth = "2025-05")),
+        )
+        dao.insertTimelineFindings(
+            listOf(com.xinchen.personallibrary.infrastructure.local.TimelineFindingEntity(id = "finding:1", periodId = "month:2025-05", topic = "关系", layer = "OPINION", content = "你对关系的思考正从感性体验转向理性分析。", status = "CONFIRMED", confidence = 0.9f)),
+        )
+        com.xinchen.personallibrary.data.LocalAnalysisIndexer(dao).rebuild()
+
+        val chunk = dao.getAllEvidenceChunks().single { it.sourceType == "timeline_finding" }
+        assertTrue(chunk.content.contains("2025年5月"))
+        dao.upsertEmbedding(EmbeddingRecordEntity(ownerType = "EVIDENCE", ownerId = chunk.id.toString(), modelName = "test-model", dimension = 4, contentHash = chunk.contentHash, vector = byteArrayOf(1, 2, 3, 4)))
+
+        val items = dao.getEmbeddedSearchItems("test-model")
+        val hit = items.single { it.ownerId == chunk.id.toString() }
+        assertEquals("TIMELINE", hit.layer)
+        assertTrue(hit.content.contains("关系"))
+    }
 }

@@ -8,7 +8,7 @@ import java.security.MessageDigest
 
 class LocalAnalysisIndexer(private val dao: LibraryDao) {
     companion object {
-        const val CHUNK_VERSION = "evidence-v3-tools-160-overlap40"
+        const val CHUNK_VERSION = "evidence-v4-timeline-160-overlap40"
         private const val MAX_LENGTH = 160
         private const val OVERLAP = 40
     }
@@ -72,6 +72,14 @@ class LocalAnalysisIndexer(private val dao: LibraryDao) {
             dao.getAllConversationSummaries().forEach { summary ->
                 val content = listOf(summary.summary, summary.keyPoints, summary.openItems).filter(String::isNotBlank).joinToString("\n")
                 add(Draft(evidence("conversation_summary", summary.conversationId, null, "对话摘要", summary.title, content, summary.createdAt)))
+            }
+            dao.getTopicFindings().forEach { finding ->
+                val monthLabel = Regex("(\\d{4})-(\\d{2})").find(finding.yearMonth)?.let { m -> "${m.groupValues[1]}年${m.groupValues[2].toInt()}月" } ?: finding.yearMonth
+                add(
+                    Draft(
+                        evidence("timeline_finding", finding.findingId, null, "思想时间轴", finding.yearMonth, "$monthLabel：${finding.content}", finding.startAt),
+                    )
+                )
             }
         }
 
