@@ -70,6 +70,11 @@ Compose UI
 → 检索、画像、时间轴、推荐
 ```
 
+观点演变链为：`MainViewModel.refreshViewpoints` → `ViewpointEvolutionRepository.snapshot`
+→ `ViewpointEvolutionPolicy.candidates`（确定性配对）→ 时间轴页“观点演变”分段 →
+用户确认 → `viewpoint_changes` 表。召回卡为 `DailyRecallPolicy.pick`（纯函数）在
+首页每日轮换呈现一条旧记录，不经过模型。
+
 时间轴链为：`MainViewModel.generateTimeline` → `TimelineCoordinator.generate` → `ProfileRepository.updateProfile` + `TimelineRepository.generate` → 月度小传和暗线模型路由 → `timeline_*` Room 表 → 时间轴 UI。
 
 ## 网络与密钥

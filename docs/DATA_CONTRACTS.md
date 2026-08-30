@@ -80,3 +80,14 @@
 ## 当前需修复的语义风险
 
 `evidence_chunks` 在部分检索路径会被统一标成 `EVIDENCE/CONFIRMED`，而最终 `/v1/answer` 也未发送完整 `sourceType`、`authorType` 与时间字段。这意味着提示词中的来源约束未总能获得足够结构化输入。任何检索/回答重构应优先解决此问题，并用评测集验证。
+
+## 观点演变（2026-08-30）
+
+- `viewpoint_changes` 表（Room v15）：一次用户裁决 = 一行。`changeType` 取值
+  DEEPENED/SHAKEN/REVISED/OVERTURNED/DISMISSED；`old/newFindingId` 指向
+  timeline_findings；`reason` 是用户原话（可空）。
+- 候选推导是确定性的（ViewpointEvolutionPolicy.candidates）：同一 topic 下最早与
+  最近的 finding，字符 bigram Dice 相似度 < 0.72 才成为“可能变化”；已有裁决的
+  三元组 (topic, oldFindingId, newFindingId) 不再出现。AI 不生成变化结论。
+- 证据展示使用 finding 的 timeline_evidence 关联原文；语义锚点在原始书摘/想法，
+  页面必须可回看原文。

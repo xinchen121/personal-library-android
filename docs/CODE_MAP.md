@@ -88,12 +88,12 @@ MainViewModel.generateTimeline
 | 页面组 | Composable | 作用 |
 |---|---|---|
 | 框架 | XinchenApp、Page | NavHost + 底部导航 + 统一页头 |
-| 首页 | HomeScreen、PersonalizationRecommendationSection、RecommendationExpandableCard | 看板统计 + 此刻推荐卡（展开解释/反馈） |
+| 首页 | HomeScreen（含“过去的你”召回卡）、PersonalizationRecommendationSection、RecommendationExpandableCard | 看板统计 + 此刻推荐卡（展开解释/反馈） |
 | 档案 | HighlightArchiveScreen、ThoughtArchiveScreen | 划线/想法归档列表 |
 | 书架 | LibraryScreen | 书列表 + 文件导入 |
 | 阅读 | ReaderScreen、RecommendationExplanationCard | 书详情：划线、想法、关联书、问 AI 入口 |
 | 记录 | RecordScreen | 手动写想法表单 |
-| 时间轴 | TimelineScreen、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
+| 时间轴 | TimelineScreen（总览大厅/观点演变/细流长廊三分段）、ViewpointEvolutionScreen、ViewpointCandidateCard、ViewpointConfirmedCard、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
 | 对话 | ChatBubble、CitationCardView、CitationDetailScreen | 消息气泡 + 引用卡 + 引用详情 |
 | 轨迹 | RetrievalTraceScreen、agentActionLabel、retrievalLayer、uncertaintyLabel | 工具与检索过程页（透明化） |
 | 画像 | ProfileScreen、ProfileDetailScreen、profileStatus | 画像确认/拒绝/删除 |
@@ -137,6 +137,8 @@ MainViewModel.generateTimeline
 | ProfileRepository | 15 | `updateProfile` 画像 claims 增量；`synthesizeNarrative` 叙事画像；`rerank` 候选重排；`answer` /v1/answer 个人问答；`confirm/reject/delete/evidenceFor` 画像治理 |
 | TimelineRepository | 28 | `generate` 总入口；月度小传 8 个 parse/build 函数；暗线 5 个 parse/校验函数；HTTP 3 个 postJson*；`TimelineEvidencePolicy` 之外的第二道校验（evidenceQuality/isUserExpression） |
 | TimelineEvidencePolicy | 6 | 纯函数：证据质量门槛、用户表达判定（防把书摘写成用户观点） |
+| ViewpointEvolutionRepository | 6 | `candidates` 确定性候选推导（相似度阈值 0.72）；`confirm`/`dismiss` 落库用户裁决；`snapshot` 组装候选+已裁决 |
+| DailyRecallPolicy | 3 | `pick` 每日召回选择（同天稳定/隔天轮换/新语料回退最早）；纯函数 3 项单测 |
 | TimelineNarratives | 7 | 小传/暗线的界面文案纯函数 |
 | RecommendationRepository | 10 | `rank`/`score` 本地推荐排序；`currentHome`/`refreshHome` 首页推荐；`recordFeedback` 反馈 |
 | RecommendationExplanationRepository | 8 | `enrich` 模型生成推荐理由；`normalize/fragment/merge` 解释文案治理；`fallbackParagraph` 无模型兜底 |
@@ -161,7 +163,7 @@ MainViewModel.generateTimeline
 | ai/AiGateway | 3 | Retrofit 接口 + app:// 直连 / HTTP 双路径分发（HTTP 路径已无 UI 入口） |
 | ai/EmbeddingGateway | 3 | 本机 Gecko embedding 封装 |
 | local/AppDatabase | 1 | Room v14、32 实体、13 段手写迁移 |
-| local/LibraryDao | 138 | 全部 SQL；按表分组：证据/向量（~20）、会话/引用（~20）、画像（~12）、时间轴/暗线（~25）、书/划线/想法（~25）、推荐（~20）、同步状态/杂项（~16） |
+| local/LibraryDao | 146 | 全部 SQL；按表分组：证据/向量（~20）、会话/引用（~20）、画像（~12）、时间轴/暗线（~25）、书/划线/想法（~25）、推荐（~20）、同步状态/杂项（~16） |
 | local/Entities | 38 | 全部实体与查询结果类（EmbeddedSearchItem 等） |
 | security/ApiKeyStore | 13 | Keystore AES/GCM：微信读书 Key + 按供应商 AI Key 的存取清；密钥永不回显 |
 | weread/WeReadGateway | 3 | 单一 HTTP 端点封装 |
