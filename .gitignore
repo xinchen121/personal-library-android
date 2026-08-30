@@ -18,3 +18,4 @@ local.properties
 # Large runtime models are packaged from local assets but kept out of regular Git history.
 /app/src/main/assets/embedding/*.tflite
 /app/src/main/assets/embedding/*.model
+/.local-backup
