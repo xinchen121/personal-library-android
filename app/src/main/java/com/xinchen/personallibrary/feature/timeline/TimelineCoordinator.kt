@@ -14,8 +14,10 @@ class TimelineCoordinator(
         authorization: String?,
         force: Boolean,
         modelProvider: String,
+        onProgress: (String) -> Unit = {},
     ): TimelineGenerationResult {
+        onProgress("正在更新长期画像…")
         profileRepository.updateProfile(workerUrl, authorization, modelProvider)
-        return timelineRepository.generate(workerUrl, authorization, force, modelProvider)
+        return timelineRepository.generate(workerUrl, authorization, force, modelProvider, onProgress)
     }
 }

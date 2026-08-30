@@ -14,6 +14,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
@@ -238,18 +240,30 @@ class TimelineRepository(
         }
     }
 
-    suspend fun generate(workerUrl: String, authorization: String?, force: Boolean = false, modelProvider: String = AiModels.DEFAULT_ID): TimelineGenerationResult {
+    suspend fun generate(
+        workerUrl: String,
+        authorization: String?,
+        force: Boolean = false,
+        modelProvider: String = AiModels.DEFAULT_ID,
+        onProgress: (String) -> Unit = {},
+    ): TimelineGenerationResult {
         val existingPeriods = dao.getTimelinePeriodCount()
         val existingDarkLines = dao.getTimelineDarkLineEntryCount()
         generationShortcut(workerUrl, force, existingPeriods, existingDarkLines)?.let { return it }
         val selected = TimelineEvidencePolicy.select(dao.getAllEvidenceChunks(), MAX_EVIDENCE, zoneId)
         if (selected.isEmpty()) return TimelineGenerationResult(0, existingDarkLines, DarkLineGenerationStatus.NO_EVIDENCE)
         val context = buildGenerationContext(selected)
-        val monthlyPeriodsGenerated = if (force || existingPeriods == 0) {
-            generateMonthlyTimeline(workerUrl, authorization, modelProvider, context)
-        } else 0
-        val darkLines = generateDarkLines(workerUrl, authorization, modelProvider, context)
-        return TimelineGenerationResult(monthlyPeriodsGenerated, darkLines.entryCount, darkLineStatus(darkLines), darkLines.rejectedEntryCount)
+        // 月度小传与暗线都只从本地证据生成，互不依赖，并行请求把总时长砍半
+        return coroutineScope {
+            val monthly = async {
+                if (force || existingPeriods == 0) {
+                    generateMonthlyTimeline(workerUrl, authorization, modelProvider, context, onProgress)
+                } else 0
+            }
+            val darkLines = async { generateDarkLines(workerUrl, authorization, modelProvider, context, onProgress) }
+            val darkResult = darkLines.await()
+            TimelineGenerationResult(monthly.await(), darkResult.entryCount, darkLineStatus(darkResult), darkResult.rejectedEntryCount)
+        }
     }
 
     private fun generationShortcut(
@@ -276,8 +290,9 @@ class TimelineRepository(
         authorization: String?,
         modelProvider: String,
         context: TimelineGenerationContext,
+        onProgress: (String) -> Unit = {},
     ): Int {
-        val response = requestMonthlyItems(workerUrl, authorization, modelProvider, context)
+        val response = requestMonthlyItems(workerUrl, authorization, modelProvider, context, onProgress)
         val generated = parseMonthlyTimeline(response.items, context)
         if (response.usesMonthlyContract) {
             require(generated.periods.map(TimelinePeriodEntity::yearMonth).toSet() == context.evidenceByMonth.keys) { "AI 模型生成的月度小传缺少有效证据" }
@@ -307,11 +322,14 @@ class TimelineRepository(
         authorization: String?,
         modelProvider: String,
         context: TimelineGenerationContext,
+        onProgress: (String) -> Unit = {},
     ): MonthlyResponseItems {
         val responseItems = mutableListOf<JSONObject>()
         var previousMonth: JSONObject? = null
         var usesMonthlyContract = false
-        context.evidenceByMonth.entries.chunked(MAX_MONTHS_PER_REQUEST).forEach { batch ->
+        val batches = context.evidenceByMonth.entries.chunked(MAX_MONTHS_PER_REQUEST)
+        batches.forEachIndexed { batchIndex, batch ->
+            onProgress("正在生成月度小传 第${batchIndex + 1}/${batches.size}批…")
             val requestedMonths = batch.map { it.key }
             val meta = JSONObject()
                 .put("asOfDate", LocalDate.now(zoneId).toString())
@@ -440,13 +458,16 @@ class TimelineRepository(
         authorization: String?,
         modelProvider: String,
         context: TimelineGenerationContext,
+        onProgress: (String) -> Unit = {},
     ): DarkLineGenerationResult {
         val entries = mutableListOf<TimelineDarkLineEntryEntity>()
         val findings = mutableListOf<TimelineDarkLineFindingEntity>()
         val links = mutableListOf<TimelineDarkLineEvidenceEntity>()
         val previousEntries = linkedMapOf<String, JSONObject>()
         var rejectedEntryCount = 0
-        for (batch in context.evidenceByMonth.entries.chunked(MAX_MONTHS_PER_REQUEST)) {
+        val batches = context.evidenceByMonth.entries.chunked(MAX_MONTHS_PER_REQUEST)
+        batches.forEachIndexed { batchIndex, batch ->
+            onProgress("正在整理五条暗线 第${batchIndex + 1}/${batches.size}批…")
             val requestedMonths = batch.map { it.key }
             val meta = JSONObject()
                 .put("asOfDate", LocalDate.now(zoneId).toString())

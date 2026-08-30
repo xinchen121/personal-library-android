@@ -48,7 +48,10 @@ class ProfileRepository(private val dao: LibraryDao, private val gateway: AiGate
             dao.putSyncState(SyncStateEntity("profile_initialized", "1"))
             updated += evidence.size
         }
-        synthesizeNarrative(workerUrl, authorization, modelProvider)
+        // 没有新证据且综合画像已存在时，跳过这次额外的 AI 请求
+        if (updated > 0 || dao.getProfileClaim(NARRATIVE_ID) == null) {
+            synthesizeNarrative(workerUrl, authorization, modelProvider)
+        }
         return updated
     }
 

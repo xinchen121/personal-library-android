@@ -768,9 +768,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (_uiState.value.isTimelineLoading) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isTimelineLoading = true) }
+            _uiState.update { it.copy(isTimelineLoading = true, timelineDarkLineNotice = "正在准备生成…请保持亮屏、避免切换网络，全程可能需要几分钟") }
             runCatching {
-                timelineCoordinator.generate(workerUrl, directAuthorization(), force, selectedModelId())
+                timelineCoordinator.generate(workerUrl, directAuthorization(), force, selectedModelId()) { progress ->
+                    _uiState.update { it.copy(timelineDarkLineNotice = progress) }
+                }
             }
                 .onSuccess { result ->
                     _uiState.update {
