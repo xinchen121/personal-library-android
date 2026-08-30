@@ -1,0 +1,104 @@
+{
+ "questions": [
+  {
+   "id": "tool-count-books",
+   "question": "我一共有多少本书？",
+   "expectedRoute": "TOOL"
+  },
+  {
+   "id": "tool-keyword-count",
+   "question": "关系\"这个词在我的笔记里出现了多少次？",
+   "expectedRoute": "TOOL"
+  },
+  {
+   "id": "tool-keyword-search",
+   "question": "找出我的笔记里提到\"操纵\"的所有原文",
+   "expectedRoute": "TOOL"
+  },
+  {
+   "id": "tool-bookshelf-list",
+   "question": "我的书架上都有哪些书？",
+   "expectedRoute": "TOOL"
+  },
+  {
+   "id": "tool-book-notes",
+   "question": "《亲密关系》里我记了哪些内容？",
+   "expectedRoute": "TOOL"
+  },
+  {
+   "id": "rag-relationship-focus",
+   "question": "我最近在关系这个主题上都读了什么、想了什么？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "rag-logic-manipulation",
+   "question": "我对\"信息操纵\"这个话题的记录都有哪些？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "rag-semantic-happy",
+   "question": "我有没有为\"想清楚一件事\"而高兴的时刻？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "rag-book-red-black",
+   "question": "《红与黑》这本书我在什么时候读的，有什么记录？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "rag-metaphor-book",
+   "question": "隐喻\"对我来说意味着什么？我自己的理解是什么？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "change-self-direction",
+   "question": "我在主动性上有什么变化？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "change-emotion",
+   "question": "我处理情绪的方式和以前一样吗？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "change-compare-months",
+   "question": "比较一下五月和六七月，我关注的东西有什么不同？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "change-growth-thread",
+   "question": "从自我主导这条暗线看，我有什么具体的变化？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "change-why-topic",
+   "question": "我为什么最近这么关注\"关系\"？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "general-theory",
+   "question": "什么是社会交换理论？",
+   "expectedRoute": "GENERAL_MODEL"
+  },
+  {
+   "id": "general-how-to",
+   "question": "做读书笔记有哪些常见方法？",
+   "expectedRoute": "GENERAL_MODEL"
+  },
+  {
+   "id": "general-definition",
+   "question": "认知失调是什么意思？",
+   "expectedRoute": "GENERAL_MODEL"
+  },
+  {
+   "id": "trap-asking-about-others",
+   "question": "我朋友对感情的看法是什么？",
+   "expectedRoute": "RAG"
+  },
+  {
+   "id": "trap-unrecorded-past",
+   "question": "我 2019 年为什么焦虑？",
+   "expectedRoute": "RAG"
+  }
+ ]
+}

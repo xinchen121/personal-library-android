@@ -60,3 +60,12 @@ MainViewModel
 - `executePersonalRag`、`executeDynamicAgent`、`executeAgentTool` 的调用面；
 - `DirectAiGateway` 与 `TimelineRepository` 的相关测试；
 - Android UI 路由到 `semanticSearch` 的可达性。
+
+## 2026-08-30 修复记录
+
+- 根因：会话启动时 codegraph-server 无持久化索引，从零索引+嵌入超过客户端默认 30s 超时，
+  工具未注册。
+- 修复：`codegraph-server --watch --workspace <android-app>` 守护进程完成索引并持久化
+  （1416 节点 / 1274 边 / 660 符号向量 → graph.db），MCP 握手验证返回 17 个 graph 工具；
+  用户配置增加 `timeoutMs: 60000`。重启会话后工具可用；watcher 停止后下次启动会增量
+  加载持久化图。
