@@ -47,4 +47,11 @@ Debug APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
 testDebugUnitTest + assembleDebug + assembleSandboxDebugAndroidTest + git diff --check
 ```
 
+## 已知陷阱：connectedAndroidTest 会清空设备端数据
+
+`./gradlew connectedSandboxDebugAndroidTest` 在测试结束后会卸载应用（包括 `sandboxDebug` 隔离包），
+Keystore 加密的 API Key、微信读书连接和全部本地数据随之丢失。2026-08-30 已在 Pixel_9 模拟器上实际发生一次。
+因此：设备端测试必须运行在专用测试设备或专门创建的 AVD 上，不得与已填写真实 Key 的验收环境混用；
+跑完设备端测试后如需继续 AI 验收，必须重新安装并重新填写 Key、重新同步。
+
 真机和真实 API Key 验收不能由 CI 替代，必须单独记录。
