@@ -158,7 +158,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
             composable("ai") { AiScreen(state.embeddedChunkCount, state.chatMessages, state.pendingUserMessage, state.aiAnswer, state.answerUncertainty, state.answerMode, state.aiError, state.isAnswering, state.activeToolName, state.retrievalTrace.isNotEmpty() || state.toolTrace.isNotEmpty() || state.agentTrace.isNotEmpty(), AiModels.find(state.selectedAiModelId).displayName, state.aiContextBook, viewModel::clearAiBookContext, viewModel::semanticSearch, viewModel::endConversation, { citationId -> viewModel.selectCitation(citationId); navController.navigate("citation_detail") }, { navController.navigate("ai_retrieval") }, state.personalizationReady, state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.isTimelineLoading, viewModel::syncWeRead, viewModel::refreshTimeline, { navController.navigate("settings") }) }
             composable("citation_detail") { CitationDetailScreen(state.selectedCitation, state.isCitationLoading) { navController.popBackStack() } }
             composable("ai_retrieval") { RetrievalTraceScreen(state.retrievalQuery, state.agentTrace, state.toolTrace, state.retrievalTrace, state.sentEvidenceCount, state.sentProfileCount, state.sentRecentMessageCount, AiModels.find(state.selectedAiModelId).displayName) { navController.popBackStack() } }
-            composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }) }
+            composable("profile") { ProfileScreen(state.profileClaims, { profile -> viewModel.selectProfile(profile); navController.navigate("profile_detail") }, state.displayName) }
             composable("profile_detail") { ProfileDetailScreen(state.selectedProfile, state.isProfileLoading, viewModel::confirmProfile, viewModel::rejectProfile, viewModel::deleteProfile) { navController.popBackStack() } }
             composable("settings") { SettingsScreen(state.hasWeReadKey, state.hasAiApiKey, state.isSyncing, state.selectedAiModelId, state.displayName, viewModel::saveDisplayName, viewModel::selectAiModel, viewModel::saveAiProviderKey, viewModel::clearAiProviderKey, viewModel::connectAndTestWeRead, viewModel::syncWeRead, viewModel::disconnectWeRead) { navController.navigate("profile") } }
         }
@@ -1184,39 +1184,82 @@ private fun retrievalLayer(item: RetrievalTrace): String = when (item.ownerType)
 private fun uncertaintyLabel(value: String?): String = "不确定性：" + when (value) { "LOW" -> "低"; "MEDIUM" -> "中"; else -> "高" }
 
 @Composable
-private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> Unit) = Page("系统如何认识你", "长期画像", "长期画像是一段综合描述；事实和观点分别作为可核对的形成依据。") {
+private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> Unit, displayName: String = "新晨") = Page("系统如何认识你", "长期画像", "画像来自你的真实记录；每一条都可以核对、确认或纠正。") {
     val narrative = profiles.firstOrNull { it.layer == "NARRATIVE" && it.status != "REJECTED" }
     val facts = profiles.filter { it.layer == "FACT" }
     val opinions = profiles.filter { it.layer == "OPINION" }
-    if (narrative == null) Text("长期画像仍在形成中。生成或重新生成时间轴时，系统会先根据你的明确表达创建或更新画像。", color = Muted, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 22.dp))
-    narrative?.let { profile ->
-        Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("综合画像", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(profile.statement, color = Color.White, fontSize = 17.sp, lineHeight = 28.sp, modifier = Modifier.padding(top = 10.dp))
-                Text("更新于 ${profile.updatedAt}", color = Color(0xFFCBD5DF), fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+    if (narrative == null) {
+        Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("画像还在形成中", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("生成或重新生成时间轴时，系统会根据你的明确表达创建画像。已有的记录越多，画像越准确。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
-    fun label(profile: ProfileCard) = if (profile.layer == "FACT") "事实依据" else "观点与偏好依据"
-    @Composable fun EvidenceGroup(title: String, items: List<ProfileCard>) {
+    narrative?.let { profile ->
+        Card(Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
+            Column(Modifier.padding(20.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("你的成长画像", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("更新于 ${profile.updatedAt}", color = Color(0xFF8FA3B8), fontSize = 10.sp)
+                }
+                profileStatementParagraphs(profile.statement, displayName).forEachIndexed { index, paragraph ->
+                    Row(Modifier.fillMaxWidth().padding(top = if (index == 0) 14.dp else 11.dp)) {
+                        Box(Modifier.padding(top = 9.dp).size(5.dp).background(Gold, androidx.compose.foundation.shape.CircleShape))
+                        Text(paragraph, color = Color.White, fontSize = 14.5.sp, lineHeight = 25.sp, modifier = Modifier.padding(start = 11.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFF3B4E6B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("事实 ${facts.size} 条", color = Color(0xFFCBD5DF), fontSize = 11.sp)
+                    Text("·", color = Color(0xFF8FA3B8), fontSize = 11.sp)
+                    Text("观点 ${opinions.size} 条", color = Color(0xFFCBD5DF), fontSize = 11.sp)
+                    Text("·", color = Color(0xFF8FA3B8), fontSize = 11.sp)
+                    Text("点击下方依据可核对", color = Color(0xFFCBD5DF), fontSize = 11.sp)
+                }
+            }
+        }
+    }
+    fun label(profile: ProfileCard) = if (profile.layer == "FACT") "事实依据" else "观点与偏好"
+    @Composable fun EvidenceGroup(title: String, items: List<ProfileCard>, accent: Color) {
         if (items.isEmpty()) return
         SectionTitle(title)
         items.forEach { profile ->
-        Card(Modifier.fillMaxWidth().padding(top = 12.dp).clickable { onOpen(profile) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label(profile), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(profileStatus(profile.status), color = if (profile.status == "CONFIRMED") Color(0xFF2E7D58) else Muted, fontSize = 11.sp)
+            val statusColor = when (profile.status) { "CONFIRMED" -> Color(0xFF2E7D58); "REJECTED" -> Color(0xFF9B3F3F); else -> Color(0xFFB07A1F) }
+            Card(Modifier.fillMaxWidth().padding(top = 12.dp).clickable { onOpen(profile) }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Row {
+                    Box(Modifier.width(4.dp).height(84.dp).background(accent.copy(alpha = .55f)))
+                    Column(Modifier.padding(15.dp).weight(1f)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(label(profile), color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(6.dp).background(statusColor, androidx.compose.foundation.shape.CircleShape))
+                                Text(profileStatus(profile.status), color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
+                            }
+                        }
+                        Text(profile.statement.replace("该用户", displayName).replace("用户", displayName), color = Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 7.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f).height(4.dp).background(Color(0xFFEDEAE2), RoundedCornerShape(2.dp))) {
+                                Box(Modifier.fillMaxWidth(profile.confidence.coerceIn(.05f, 1f)).height(4.dp).background(Ink.copy(alpha = .45f), RoundedCornerShape(2.dp)))
+                            }
+                            Text("把握 ${(profile.confidence * 100).toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
+                            Text("依据 →", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+                        }
+                    }
                 }
-                Text(profile.statement, color = Ink, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 8.dp))
-                Text("置信度 ${(profile.confidence * 100).toInt()}% · 更新于 ${profile.updatedAt}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
-        }
     }
-    EvidenceGroup("事实依据 · ${facts.size}", facts)
-    EvidenceGroup("观点与偏好依据 · ${opinions.size}", opinions)
+    EvidenceGroup("事实依据 · ${facts.size}", facts, SoftBlue)
+    EvidenceGroup("观点与偏好 · ${opinions.size}", opinions, Color(0xFFD9A441))
+}
+
+/** 综合画像分段：按句切分并合并成 3~5 个可读段落；称呼从“该用户/用户”换成显示名。 */
+internal fun profileStatementParagraphs(statement: String, displayName: String): List<String> {
+    val personalized = statement.replace("该用户", displayName).replace("用户", displayName)
+    val sentences = personalized.split('。').map(String::trim).filter(String::isNotEmpty).map { if (it.endsWith("。")) it else "$it。" }
+    if (sentences.size <= 5) return sentences
+    val perGroup = sentences.size / 5 + 1
+    return sentences.chunked(perGroup).map { it.joinToString("") }
 }
 
 @Composable
@@ -1227,23 +1270,26 @@ private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, on
         Card(Modifier.fillMaxWidth().padding(top = 15.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Ink)) {
             Column(Modifier.padding(17.dp)) {
                 Text(profileStatus(item.profile.status), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(item.profile.statement, color = Color.White, fontSize = 18.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
+                Text(item.profile.statement.replace("该用户", "你").replace("用户", "你"), color = Color.White, fontSize = 18.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("置信度 ${(item.profile.confidence * 100).toInt()}%", color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ onConfirm(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D58))) { Text("确认") }
-            Button({ onReject(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9B6C2E))) { Text("不符合") }
-            Button({ onDelete(item.profile.id) }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9B3F3F))) { Text("删除") }
+        Text("这条画像准确吗？你的判断会直接影响它参与回答的程度。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 12.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ onConfirm(item.profile.id) }, Modifier.weight(1f), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D58))) { Text("确认", fontWeight = FontWeight.Bold) }
+            Button({ onReject(item.profile.id) }, Modifier.weight(1f), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3EFE5))) { Text("不符合", color = Color(0xFF9B6C2E), fontWeight = FontWeight.Bold) }
+            Button({ onDelete(item.profile.id) }, Modifier.weight(1f), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF9ECEA))) { Text("删除", color = Color(0xFF9B3F3F), fontWeight = FontWeight.Bold) }
         }
         SectionTitle("形成依据 · ${item.evidence.size} 条")
         if (item.evidence.isEmpty()) Text("这条画像目前没有可读取的原始依据，建议拒绝或删除。", color = Color(0xFF9B6C2E), fontSize = 13.sp)
-        item.evidence.forEach { evidence ->
-            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        item.evidence.forEachIndexed { index, evidence ->
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFCFBF7))) {
                 Column(Modifier.padding(14.dp)) {
-                    Text(evidence.source, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(evidence.content, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 7.dp))
-                    if (evidence.date.isNotBlank()) Text(evidence.date, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("依据 ${index + 1} · ${evidence.source}", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (evidence.date.isNotBlank()) Text(evidence.date, color = Muted, fontSize = 10.sp)
+                    }
+                    Text(evidence.content, color = Ink, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 7.dp))
                 }
             }
         }
