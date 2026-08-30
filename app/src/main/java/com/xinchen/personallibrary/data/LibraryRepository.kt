@@ -1,19 +1,19 @@
 package com.xinchen.personallibrary.data
 
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.ConversationEntity
-import com.xinchen.personallibrary.data.local.ConversationMessageEntity
-import com.xinchen.personallibrary.data.local.ConversationSummaryEntity
-import com.xinchen.personallibrary.data.local.MessageCitationEntity
-import com.xinchen.personallibrary.data.local.MessageCitationView
-import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
-import com.xinchen.personallibrary.data.local.AnswerSectionCitationEntity
-import com.xinchen.personallibrary.data.local.HighlightEntity
-import com.xinchen.personallibrary.data.local.LibraryDao
-import com.xinchen.personallibrary.data.local.ReflectionEntity
-import com.xinchen.personallibrary.data.local.SyncStateEntity
-import com.xinchen.personallibrary.data.local.ThoughtEntity
-import com.xinchen.personallibrary.data.remote.WeReadGateway
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.local.ConversationEntity
+import com.xinchen.personallibrary.infrastructure.local.ConversationMessageEntity
+import com.xinchen.personallibrary.infrastructure.local.ConversationSummaryEntity
+import com.xinchen.personallibrary.infrastructure.local.MessageCitationEntity
+import com.xinchen.personallibrary.infrastructure.local.MessageCitationView
+import com.xinchen.personallibrary.infrastructure.local.MessageAnswerSectionEntity
+import com.xinchen.personallibrary.infrastructure.local.AnswerSectionCitationEntity
+import com.xinchen.personallibrary.infrastructure.local.HighlightEntity
+import com.xinchen.personallibrary.infrastructure.local.LibraryDao
+import com.xinchen.personallibrary.infrastructure.local.ReflectionEntity
+import com.xinchen.personallibrary.infrastructure.local.SyncStateEntity
+import com.xinchen.personallibrary.infrastructure.local.ThoughtEntity
+import com.xinchen.personallibrary.infrastructure.weread.WeReadGateway
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +72,13 @@ class LibraryRepository(private val dao: LibraryDao, private val gateway: WeRead
         val existing = dao.getConversation(conversationId)
         dao.upsertConversation(ConversationEntity(conversationId, existing?.title ?: content.take(30).ifBlank { "AI对话" }, existing?.createdAt ?: createdAt, createdAt))
         dao.upsertConversationMessage(ConversationMessageEntity(messageId, conversationId, role, content, createdAt))
+        analysisIndexer.rebuild()
+    }
+    suspend fun saveUserMessage(userMessageId: String, userContent: String, createdAt: Long = System.currentTimeMillis()) {
+        val conversationId = currentConversationId()
+        val existing = dao.getConversation(conversationId)
+        dao.upsertConversation(ConversationEntity(conversationId, existing?.title ?: userContent.take(30), existing?.createdAt ?: createdAt, createdAt))
+        dao.upsertConversationMessage(ConversationMessageEntity(userMessageId, conversationId, "USER", userContent, createdAt))
         analysisIndexer.rebuild()
     }
     suspend fun saveConversationExchange(conversationId: String, userMessageId: String, userContent: String, assistantMessageId: String, assistantContent: String, citations: List<MessageCitationEntity> = emptyList(), sections: List<MessageAnswerSectionEntity> = emptyList(), sectionCitations: List<AnswerSectionCitationEntity> = emptyList(), createdAt: Long = System.currentTimeMillis()) {

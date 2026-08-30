@@ -22,11 +22,7 @@ import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.DarkLineGenerationStatus
 import com.xinchen.personallibrary.data.TimelineGenerationResult
 import com.xinchen.personallibrary.data.TimelineRepository
-import com.xinchen.personallibrary.data.ChatRouter
-import com.xinchen.personallibrary.data.ChatRoute
-import com.xinchen.personallibrary.data.GreetingTemplatePool
 import com.xinchen.personallibrary.data.UserSettingsStore
-import com.xinchen.personallibrary.data.AgentPlanner
 import com.xinchen.personallibrary.data.AgentAction
 import com.xinchen.personallibrary.data.AgentObservation
 import com.xinchen.personallibrary.data.AgentRepository
@@ -35,22 +31,34 @@ import com.xinchen.personallibrary.data.AgentRelatedBookContext
 import com.xinchen.personallibrary.data.LocalToolExecutor
 import com.xinchen.personallibrary.data.ToolExecutionResult
 import com.xinchen.personallibrary.data.ToolEvidence
-import com.xinchen.personallibrary.data.ToolResultValidator
-import com.xinchen.personallibrary.data.local.AppDatabase
-import com.xinchen.personallibrary.data.local.BookEntity
-import com.xinchen.personallibrary.data.local.MessageCitationEntity
-import com.xinchen.personallibrary.data.local.MessageAnswerSectionEntity
-import com.xinchen.personallibrary.data.local.AnswerSectionCitationEntity
-import com.xinchen.personallibrary.data.remote.WeReadGateway
-import com.xinchen.personallibrary.data.remote.AiGateway
-import com.xinchen.personallibrary.data.security.ApiKeyStore
+import com.xinchen.personallibrary.infrastructure.local.AppDatabase
+import com.xinchen.personallibrary.infrastructure.local.BookEntity
+import com.xinchen.personallibrary.infrastructure.weread.WeReadGateway
+import com.xinchen.personallibrary.infrastructure.ai.AiGateway
+import com.xinchen.personallibrary.infrastructure.security.ApiKeyStore
+import com.xinchen.personallibrary.feature.chat.ChatCommand
+import com.xinchen.personallibrary.feature.chat.ChatCoordinator
+import com.xinchen.personallibrary.feature.chat.ChatExecutionCoordinator
+import com.xinchen.personallibrary.feature.chat.ChatExecutionRequest
+import com.xinchen.personallibrary.feature.chat.ChatAgentStep
+import com.xinchen.personallibrary.feature.chat.ChatHistoryRepository
+import com.xinchen.personallibrary.feature.chat.ChatProgress
+import com.xinchen.personallibrary.feature.chat.ChatRequest
+import com.xinchen.personallibrary.feature.chat.ChatToolTrace
+import com.xinchen.personallibrary.feature.chat.ChatToolFacade
+import com.xinchen.personallibrary.feature.chat.DeterministicToolExecution
+import com.xinchen.personallibrary.feature.chat.DynamicAgentExecution
+import com.xinchen.personallibrary.feature.chat.PersonalRagExecution
+import com.xinchen.personallibrary.feature.library.LibraryCoordinator
+import com.xinchen.personallibrary.feature.recommendation.RecommendationCoordinator
+import com.xinchen.personallibrary.feature.timeline.TimelineCoordinator
+import com.xinchen.personallibrary.infrastructure.PersonalLibraryAppGraph
 import java.time.Instant
 import android.net.Uri
 import android.util.Log
 import java.io.File
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,24 +109,31 @@ data class MainUiState(
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val dao = AppDatabase.get(application).libraryDao()
-    private val apiKeyStore = ApiKeyStore(application)
-    private val aiGateway = AiGateway.create(apiKeyStore::getAiProviderKey)
-    private val repository = LibraryRepository(dao, WeReadGateway.create())
-    private val localEmbeddingRepository = LocalEmbeddingRepository(dao)
-    private val profileRepository = ProfileRepository(dao, aiGateway)
-    private val agentRepository = AgentRepository(aiGateway)
-    private val citationRepository = CitationRepository(dao)
-    private val timelineRepository = TimelineRepository(dao, aiGateway)
-    private val bookContextSearchRepository = BookContextSearchRepository(dao, localEmbeddingRepository)
-    private val localToolExecutor = LocalToolExecutor(dao, ::executeScopedBookSearch)
-    private val recommendationRepository = RecommendationRepository(dao)
-    private val recommendationExplanationRepository = RecommendationExplanationRepository(dao, aiGateway)
-    private val bookRelationRepository = BookRelationRepository(dao)
+    private val appGraph = PersonalLibraryAppGraph(application, ::executeScopedBookSearch)
+    private val dao = appGraph.dao
+    private val apiKeyStore = appGraph.apiKeyStore
+    private val repository = appGraph.libraryRepository
+    private val localEmbeddingRepository = appGraph.localEmbeddingRepository
+    private val profileRepository = appGraph.profileRepository
+    private val agentRepository = appGraph.agentRepository
+    private val citationRepository = appGraph.citationRepository
+    private val timelineRepository = appGraph.timelineRepository
+    private val bookContextSearchRepository = appGraph.bookContextSearchRepository
+    private val localToolExecutor = appGraph.localToolExecutor
+    private val recommendationRepository = appGraph.recommendationRepository
+    private val recommendationExplanationRepository = appGraph.recommendationExplanationRepository
+    private val bookRelationRepository = appGraph.bookRelationRepository
     private var bookRelationJob: Job? = null
-    private val embeddingSettings = EmbeddingSettingsStore(application)
-    private val embeddedModelInstaller = EmbeddedModelInstaller(application)
-    private val userSettings = UserSettingsStore(application)
+    private val embeddingSettings = appGraph.embeddingSettings
+    private val embeddedModelInstaller = appGraph.embeddedModelInstaller
+    private val userSettings = appGraph.userSettings
+    private val chatCoordinator = appGraph.chatCoordinator
+    private val chatHistoryRepository = appGraph.chatHistoryRepository
+    private val chatExecutionCoordinator = appGraph.chatExecutionCoordinator
+    private val libraryCoordinator = appGraph.libraryCoordinator
+    private val timelineCoordinator = appGraph.timelineCoordinator
+    private val recommendationCoordinator = appGraph.recommendationCoordinator
+    private val chatToolFacade = appGraph.chatToolFacade
     private val _uiState = MutableStateFlow(MainUiState(
         hasWeReadKey = apiKeyStore.getWeReadKey() != null,
         selectedAiModelId = embeddingSettings.getAiModelId(),
@@ -217,14 +232,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveThought(content: String, source: String, mood: String) {
         if (content.isBlank()) return
         viewModelScope.launch {
-            repository.addThought(content.trim(), source.ifBlank { "随想" }, mood)
+            libraryCoordinator.addThought(content.trim(), source.ifBlank { "随想" }, mood)
             message("已保存到本地数据库")
             if (aiServiceUrl().isNotBlank()) generateTimeline(force = true, notify = false)
             if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer && !_uiState.value.isEmbedding) generateEmbeddings()
         }
     }
 
-    fun importBook(uri: String, title: String) { viewModelScope.launch { repository.addLocalBook(uri, title); message("《$title》已加入本地书架") } }
+    fun importBook(uri: String, title: String) { viewModelScope.launch { libraryCoordinator.importBook(uri, title); message("《$title》已加入本地书架") } }
     fun selectBook(book: Book) = openBook(book, null)
     fun selectRecommendedBook(item: HomeRecommendation) = openBook(item.book, item)
 
@@ -252,18 +267,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { runCatching { refreshAndExplainRecommendations(force = true) }.onFailure { message("推荐更新失败：${it.message ?: "未知错误"}") } }
     }
     private suspend fun refreshAndExplainRecommendations(force: Boolean) {
-        val cards = recommendationRepository.refreshHome(force = force)
-        if (cards.isEmpty()) return
-        recommendationExplanationRepository.enrich(
+        recommendationCoordinator.refreshAndExplain(
             aiServiceUrl(),
             directAuthorization(),
             selectedModelId(),
-            cards,
+            force,
         )
     }
     fun feedbackRecommendation(item: HomeRecommendation, action: String) {
         viewModelScope.launch {
-            runCatching { recommendationRepository.recordFeedback(item.id, item.book.id, action) }
+            runCatching { recommendationCoordinator.recordFeedback(item.id, item.book.id, action) }
                 .onSuccess { message(if (action == "NOT_INTERESTED") "已记住：不再推荐这本书" else "已换掉这条推荐") }
                 .onFailure { message("推荐反馈保存失败：${it.message ?: "未知错误"}") }
         }
@@ -326,20 +339,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun connectAndTestWeRead(apiKey: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true) }
-            runCatching { repository.testWeReadConnection(apiKey.trim()); apiKeyStore.saveWeReadKey(apiKey.trim()) }
+            runCatching { libraryCoordinator.connectWeRead(apiKey.trim()) }
                 .onSuccess { _uiState.update { it.copy(hasWeReadKey = true, isSyncing = false, saveMessage = "微信读书连接成功") } }
                 .onFailure { error -> _uiState.update { it.copy(isSyncing = false, saveMessage = "连接失败：${error.message ?: "请检查 API Key 和网络"}") } }
         }
     }
 
     fun syncWeRead() {
-        val key = apiKeyStore.getWeReadKey() ?: return message("请先连接微信读书")
+        if (!libraryCoordinator.hasWeReadKey()) return message("请先连接微信读书")
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true) }
-            runCatching { repository.syncWeRead(key) }
+            runCatching { libraryCoordinator.syncWeRead() }
                 .onSuccess { result ->
-                    val canEmbedLocally = File(embeddingSettings.getModelPath()).isFile &&
-                        File(embeddingSettings.getTokenizerPath()).isFile
+                    val canEmbedLocally = libraryCoordinator.hasLocalEmbeddingAssets()
                     _uiState.update {
                         it.copy(
                             isSyncing = false,
@@ -359,11 +371,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun disconnectWeRead() { apiKeyStore.clearWeReadKey(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
+    fun disconnectWeRead() { libraryCoordinator.disconnectWeRead(); _uiState.update { it.copy(hasWeReadKey = false, saveMessage = "已断开微信读书，本地数据仍然保留") } }
     fun rebuildAnalysisIndex() {
         viewModelScope.launch {
             _uiState.update { it.copy(isIndexing = true) }
-            runCatching { repository.rebuildAnalysisIndex() }
+            runCatching { libraryCoordinator.rebuildAnalysisIndex() }
                 .onSuccess { count -> _uiState.update { it.copy(isIndexing = false, saveMessage = "本地分析索引已更新：$count 个片段") } }
                 .onFailure { error -> _uiState.update { it.copy(isIndexing = false, saveMessage = "索引失败：${error.message ?: "未知错误"}") } }
         }
@@ -372,7 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun searchLocalAnalysis(query: String) {
         if (query.isBlank()) return
         viewModelScope.launch {
-            val results = repository.searchAnalysis(query).map { AnalysisHit("EVIDENCE", "CONFIRMED", it.bookTitle, it.chapterTitle, it.content) }
+            val results = libraryCoordinator.searchAnalysis(query).map { AnalysisHit("EVIDENCE", "CONFIRMED", it.bookTitle, it.chapterTitle, it.content) }
             _uiState.update { it.copy(analysisResults = results, saveMessage = if (results.isEmpty()) "没有找到包含“$query”的原文" else null) }
         }
     }
@@ -442,21 +454,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isAnswering = true, activeToolName = "书籍作用域检索", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, toolTrace = emptyList(), agentTrace = emptyList()) }
             runCatching { executeScopedBookSearch(com.xinchen.personallibrary.data.ToolCall("search_book_context", mapOf("query" to query, "currentBookId" to book.id, "currentBookTitle" to book.title))) }
                 .onSuccess { result ->
-                    persistToolResponse(query, result.content, result.evidence)
+                    chatHistoryRepository.saveToolResponse(query, result.content, result.evidence)
+                    refreshEmbeddingsAfterChatSave()
                     _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = result.content, answerMode = "TOOL_RESULT", toolTrace = listOf(ToolTrace(result.toolId, "书籍作用域检索", "当前书籍页面的本地限定检索", result.content.lineSequence().firstOrNull().orEmpty().take(120), 0, true))) }
                 }
-                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "书籍作用域检索失败") } }
+                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "书籍作用域检索失败") }; persistLostUserMessage(query) }
         }
     }
 
     fun generateEmbeddings(showResult: Boolean = false) {
-        val modelPath = embeddingSettings.getModelPath()
-        val tokenizerPath = embeddingSettings.getTokenizerPath()
-        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) return message("请先导入本地模型和分词器")
+        if (!libraryCoordinator.hasLocalEmbeddingAssets()) return message("请先导入本地模型和分词器")
         viewModelScope.launch {
             _uiState.update { it.copy(isEmbedding = true) }
             runCatching {
-                localEmbeddingRepository.embedAll(modelPath, tokenizerPath) { totalCompleted ->
+                libraryCoordinator.rebuildEmbeddings { totalCompleted ->
                     _uiState.update { state -> state.copy(embeddedChunkCount = totalCompleted) }
                 }
             }.onSuccess {
@@ -469,46 +480,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun semanticSearch(query: String) {
         if (query.isBlank()) return
-        val initialRoute = ChatRouter.decide(query)
-        if (
-            !_uiState.value.personalizationReady &&
-            PersonalizationReadiness.requiresTimeline(initialRoute.route, initialRoute.toolId, _uiState.value.aiContextBook != null)
-        ) {
-            _uiState.update {
-                it.copy(
-                    aiAnswer = PersonalizationReadiness.REQUIRED_MESSAGE,
-                    answerUncertainty = null,
-                    answerMode = "CHAT",
-                    aiError = null,
-                    retrievalQuery = query,
-                    retrievalTrace = emptyList(),
-                    toolTrace = emptyList(),
-                    agentTrace = emptyList(),
-                )
+        val state = _uiState.value
+        when (val command = chatCoordinator.prepare(ChatRequest(query, state.displayName, state.personalizationReady, state.aiContextBook != null))) {
+            is ChatCommand.PersonalizationRequired -> viewModelScope.launch {
+                chatHistoryRepository.saveLocalResponse(query.trim(), command.message)
+                refreshEmbeddingsAfterChatSave()
+                _uiState.update {
+                    it.copy(aiAnswer = command.message, answerUncertainty = null, answerMode = "CHAT", aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList())
+                }
             }
-            return
-        }
-        if (initialRoute.route == ChatRoute.TEMPLATE) {
-            val response = GreetingTemplatePool.render(name = _uiState.value.displayName)
-            viewModelScope.launch {
-                persistLocalResponse(query.trim(), response)
-                _uiState.update { it.copy(aiAnswer = response, answerUncertainty = null, answerMode = "CHAT", aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
+            is ChatCommand.Template -> viewModelScope.launch {
+                chatHistoryRepository.saveLocalResponse(query.trim(), command.response)
+                refreshEmbeddingsAfterChatSave()
+                _uiState.update { it.copy(aiAnswer = command.response, answerUncertainty = null, answerMode = "CHAT", aiError = null, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList()) }
             }
-            return
+            is ChatCommand.GeneralModel -> executeGeneralModel(query, command.reason)
+            ChatCommand.DeterministicTool -> executeToolPlan(query)
+            ChatCommand.DynamicAgent -> executeDynamicAgent(query)
+            ChatCommand.PersonalRag -> executePersonalRag(query)
         }
-        if (initialRoute.route == ChatRoute.TOOL) {
-            executeToolPlan(query)
-            return
-        }
-        if (initialRoute.route == ChatRoute.GENERAL_MODEL) {
-            executeGeneralModel(query, initialRoute.reason)
-            return
-        }
-        if (initialRoute.route == ChatRoute.AGENT) {
-            executeDynamicAgent(query)
-            return
-        }
-        executePersonalRag(query)
     }
 
     fun saveDisplayName(value: String) {
@@ -516,189 +506,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(displayName = normalized, saveMessage = "以后我会称呼你为 $normalized") }
     }
 
+    private fun persistLostUserMessage(query: String) {
+        viewModelScope.launch {
+            runCatching { chatHistoryRepository.saveUserMessage(query) }
+                .onFailure { Log.e("XinchenChat", "Failed to persist user message", it) }
+        }
+    }
+
     private fun executeGeneralModel(query: String, reason: String) {
         val workerUrl = aiServiceUrl()
-        if (workerUrl.isBlank()) return message("请先在设置中填写当前模型的 API Key")
+        if (workerUrl.isBlank()) {
+            persistLostUserMessage(query)
+            return message("请先在设置中填写当前模型的 API Key")
+        }
         viewModelScope.launch {
             val steps = listOf(AgentStepTrace(1, AgentAction.ANSWER_GENERAL.name, reason))
             _uiState.update { it.copy(isAnswering = true, activeToolName = "正在生成通用回答", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = steps, sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
-            runCatching { agentRepository.generalAnswer(workerUrl, directAuthorization(), selectedModelId(), query) }
+            runCatching { chatExecutionCoordinator.generalAnswer(chatExecutionRequest(query, workerUrl), reason) }
                 .onSuccess { finishAgentAnswer(query, it, emptyList(), emptyList(), steps) }
-                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "通用模型回答失败") } }
+                .onFailure { error -> _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "通用模型回答失败") }; persistLostUserMessage(query) }
         }
     }
 
     private fun executePersonalRag(query: String) {
-        val state = _uiState.value
-        val modelPath = embeddingSettings.getModelPath()
-        val tokenizerPath = embeddingSettings.getTokenizerPath()
-        if (!File(modelPath).isFile || !File(tokenizerPath).isFile) {
-            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
-            return message("请先在设置中导入本地 Embedding 模型")
-        }
-        if (state.embeddedChunkCount == 0) {
-            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
-            return message("请先在设置中生成片段向量")
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isAnswering = true, activeToolName = "正在检索个人知识", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
-            runCatching { localEmbeddingRepository.semanticSearch(modelPath, tokenizerPath, query, RetrievalPolicy.RAW_LIMIT) }
-                .onSuccess { results ->
-                    val candidates = ChatRouter.removeConversationEchoes(query, RetrievalPolicy.candidates(results))
-                    val directDecision = ChatRouter.afterRetrieval(query, candidates)
-                    if (directDecision.route == ChatRoute.DIRECT_SEARCH) {
-                        val hit = candidates.first()
-                        val response = buildString {
-                            append("我在本地知识库中找到了这条内容：\n\n").append(hit.content)
-                            val source = listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · ")
-                            if (source.isNotBlank()) append("\n\n来源：").append(source)
-                        }
-                        updateRetrievalTrace(results, listOf(hit))
-                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "DIRECT", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
-                        launch { persistLocalResponse(query, response, hit) }
-                        return@onSuccess
-                    }
-                    val workerUrl = aiServiceUrl()
-                    if (workerUrl.isBlank()) {
-                        val selected = RetrievalPolicy.fallbackSelection(candidates)
-                        updateRetrievalTrace(results, selected)
-                        _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, analysisResults = selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (selected.isEmpty()) "没有找到足够相关的内容" else null) }
-                    } else {
-                        runCatching {
-                            val selected = profileRepository.rerank(workerUrl, query, candidates, directAuthorization(), selectedModelId())
-                            updateRetrievalTrace(results, selected)
-                            selected to profileRepository.answer(workerUrl, query, selected, directAuthorization(), selectedModelId())
-                        }
-                            .onSuccess { answer ->
-                                val (selected, groundedAnswer) = answer
-                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = groundedAnswer.answer, answerUncertainty = groundedAnswer.uncertainty.takeIf(String::isNotBlank), answerMode = groundedAnswer.responseMode, analysisResults = selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
-                                val now = System.currentTimeMillis()
-                                val assistantMessageId = UUID.randomUUID().toString()
-                                val selectedById = selected.associateBy { "${it.ownerType}:${it.ownerId}" }
-                                val citations = groundedAnswer.citations.mapIndexedNotNull { index, citation -> selectedById[citation.citationId]?.let { hit ->
-                                    MessageCitationEntity(assistantMessageId, citation.citationId, hit.ownerType, hit.ownerId, citation.reason, index, hit.bookTitle, hit.chapterTitle, hit.content)
-                                } }
-                                val sections = buildList {
-                                    groundedAnswer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "KEY_POINT", index, point.statement)) }
-                                    groundedAnswer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantMessageId, "COUNTER_EVIDENCE", index, point.statement)) }
-                                    add(MessageAnswerSectionEntity(assistantMessageId, "RESPONSE_MODE", 0, groundedAnswer.responseMode))
-                                    if (groundedAnswer.uncertainty.isNotBlank()) add(MessageAnswerSectionEntity(assistantMessageId, "UNCERTAINTY", 0, groundedAnswer.uncertainty))
-                                }
-                                val sectionLinks = buildList {
-                                    groundedAnswer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "KEY_POINT", index, it.citationId)) } }
-                                    groundedAnswer.counterEvidence.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantMessageId, "COUNTER_EVIDENCE", index, it.citationId)) } }
-                                }
-                                repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantMessageId, groundedAnswer.answer, citations, sections, sectionLinks, now)
-                                launch {
-                                    runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
-                                    generateTimeline(force = true, notify = false)
-                                    generateEmbeddings()
-                                }
-                            }
-                            .onFailure { error ->
-                                Log.e("XinchenAi", "DeepSeek answer failed", error)
-                                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "AI回答失败：${error.message ?: "未知错误"}") }
-                            }
-                    }
-                }
+            runCatching { chatExecutionCoordinator.personalRag(chatExecutionRequest(query)) }
+                .onSuccess { result -> handlePersonalRagResult(query, result) }
                 .onFailure { error ->
                     Log.e("XinchenAi", "Local semantic retrieval failed", error)
                     _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "未知错误", saveMessage = "语义检索失败：${error.message ?: "未知错误"}") }
+                    persistLostUserMessage(query)
                 }
         }
     }
 
     private fun executeDynamicAgent(query: String) {
-        val workerUrl = aiServiceUrl()
-        if (workerUrl.isBlank()) {
-            if (_uiState.value.aiContextBook != null) executeScopedBookSearchDirect(query) else executePersonalRag(query)
-            return
-        }
         viewModelScope.launch {
-            val observations = mutableListOf<AgentObservation>()
-            val toolTraces = mutableListOf<ToolTrace>()
-            val agentTraces = mutableListOf<AgentStepTrace>()
-            val executedCalls = mutableSetOf<String>()
             _uiState.update { it.copy(isAnswering = true, activeToolName = "正在规划下一步", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
-            runCatching {
-                repeat(3) { index ->
-                    _uiState.update { it.copy(activeToolName = "正在规划第 ${index + 1} 步") }
-                    val contextBook = _uiState.value.aiContextBook
-                    val decision = agentRepository.nextStep(workerUrl, directAuthorization(), selectedModelId(), query, observations, currentAgentBookContext())
-                    agentTraces += AgentStepTrace(index + 1, decision.action.name, decision.reason, decision.toolId.ifBlank { null })
-                    _uiState.update { it.copy(agentTrace = agentTraces.toList()) }
-                    when (decision.action) {
-                        AgentAction.CALL_TOOL -> {
-                            val callQuery = decision.arguments["query"].orEmpty().ifBlank { query }
-                            val callArguments = decision.arguments.toMutableMap().apply {
-                                put("query", callQuery)
-                                contextBook?.let { put("currentBookId", it.id); put("currentBookTitle", it.title) }
-                            }
-                            val signature = "${decision.toolId}:$callQuery:${callArguments["currentBookId"].orEmpty()}"
-                            if (!executedCalls.add(signature)) {
-                                val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
-                                finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
-                                return@launch
-                            }
-                            val definition = com.xinchen.personallibrary.data.ToolRegistry.dynamicDefinitions.firstOrNull { it.id == decision.toolId }
-                                ?: error("Planner 选择了不可执行的工具")
-                            _uiState.update { it.copy(activeToolName = definition.name) }
-                            val started = System.nanoTime()
-                            val result = localToolExecutor.execute(com.xinchen.personallibrary.data.ToolCall(definition.id, callArguments))
-                            val duration = (System.nanoTime() - started) / 1_000_000
-                            observations += AgentObservation(result.toolId, result.content, result.evidence)
-                            val resultSummary = if (result.toolId in setOf("search_book_context", "compare_books", "get_book_relations")) result.content.take(1_200) else result.content.lineSequence().firstOrNull().orEmpty().take(120)
-                            toolTraces += ToolTrace(result.toolId, definition.name, decision.reason, resultSummary, duration, true)
-                            _uiState.update { it.copy(toolTrace = toolTraces.toList()) }
+            runCatching { chatExecutionCoordinator.dynamicAgent(chatExecutionRequest(query), ::applyChatProgress) }
+                .onSuccess { result ->
+                    when (result) {
+                        is DynamicAgentExecution.NeedsLocalSearch -> {
+                            _uiState.update { it.copy(toolTrace = result.tools.map { trace -> trace.toUiTrace() }, agentTrace = result.steps.map { step -> step.toUiTrace() }) }
+                            if (result.useScopedBookSearch) executeScopedBookSearchDirect(query) else executePersonalRag(query)
                         }
-                        AgentAction.USE_PERSONAL_RAG -> {
-                            if (contextBook == null) {
-                                _uiState.update { it.copy(agentTrace = agentTraces.toList(), toolTrace = toolTraces.toList()) }
-                                executePersonalRag(query)
-                                return@launch
-                            }
-                            val signature = "search_book_context:$query:${contextBook.id}"
-                            if (!executedCalls.add(signature)) {
-                                val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
-                                finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
-                                return@launch
-                            }
-                            _uiState.update { it.copy(activeToolName = "书籍作用域检索") }
-                            val started = System.nanoTime()
-                            val result = executeScopedBookSearch(com.xinchen.personallibrary.data.ToolCall("search_book_context", mapOf("query" to query, "currentBookId" to contextBook.id, "currentBookTitle" to contextBook.title)))
-                            val duration = (System.nanoTime() - started) / 1_000_000
-                            observations += AgentObservation(result.toolId, result.content, result.evidence)
-                            toolTraces += ToolTrace(result.toolId, "书籍作用域检索", decision.reason, result.content.take(1_200), duration, true)
-                            _uiState.update { it.copy(toolTrace = toolTraces.toList()) }
-                        }
-                        AgentAction.ANSWER_GENERAL -> {
-                            _uiState.update { it.copy(activeToolName = "正在生成通用回答") }
-                            val answer = agentRepository.generalAnswer(workerUrl, directAuthorization(), selectedModelId(), query)
-                            finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
-                            return@launch
-                        }
-                        AgentAction.ANSWER_FROM_TOOLS -> {
-                            require(observations.isNotEmpty()) { "尚无工具结果可供整理" }
-                            _uiState.update { it.copy(activeToolName = "正在整理工具结果") }
-                            val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
-                            finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
-                            return@launch
-                        }
-                        AgentAction.REFUSE -> {
+                        is DynamicAgentExecution.Answer -> finishAgentAnswer(query, result.answer, result.observations, result.tools.map { trace -> trace.toUiTrace() }, result.steps.map { step -> step.toUiTrace() })
+                        is DynamicAgentExecution.Refusal -> {
                             val response = "这个请求无法在当前只读工具和安全边界内完成。"
-                            persistLocalResponse(query, response)
-                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "REFUSAL", agentTrace = agentTraces.toList()) }
-                            return@launch
+                            chatHistoryRepository.saveLocalResponse(query, response)
+                            refreshEmbeddingsAfterChatSave()
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "REFUSAL", toolTrace = result.tools.map { trace -> trace.toUiTrace() }, agentTrace = result.steps.map { step -> step.toUiTrace() }) }
                         }
                     }
                 }
-                if (observations.isNotEmpty()) {
-                    val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
-                    finishAgentAnswer(query, answer, observations, toolTraces, agentTraces)
-                } else error("Planner 未能在三步内完成任务")
-            }.onFailure { error ->
+                .onFailure { error ->
                 Log.e("XinchenAi", "Dynamic ReAct failed", error)
-                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "动态工具调度失败", toolTrace = toolTraces, agentTrace = agentTraces) }
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "动态工具调度失败") }
+                persistLostUserMessage(query)
             }
         }
     }
@@ -711,162 +576,131 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         steps: List<AgentStepTrace>,
     ) {
         val evidence = observations.flatMap(AgentObservation::evidence).distinctBy(ToolEvidence::ownerId)
-        persistStructuredAgentResponse(query, answer, evidence)
+        chatHistoryRepository.saveStructuredAgentResponse(query, answer, evidence)
+        refreshEmbeddingsAfterChatSave()
         _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = answer.answer, answerUncertainty = answer.uncertainty.takeIf(String::isNotBlank), answerMode = answer.responseMode, aiError = null, toolTrace = tools, agentTrace = steps) }
         if (observations.isNotEmpty() && aiServiceUrl().isNotBlank()) generateTimeline(force = true, notify = false)
     }
 
     private fun executeToolPlan(query: String) {
-        val plan = AgentPlanner.plan(query) ?: return
         viewModelScope.launch {
-            val firstToolName = plan.calls.firstOrNull()?.let { com.xinchen.personallibrary.data.ToolRegistry.definition(it.toolId)?.name ?: it.toolId }
-            _uiState.update { it.copy(isAnswering = true, activeToolName = firstToolName, aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
-            val traces = mutableListOf<ToolTrace>()
-            val results = mutableListOf<ToolExecutionResult>()
-            try {
-                plan.calls.take(3).forEach { originalCall ->
-                    val contextBook = _uiState.value.aiContextBook
-                    val call = originalCall.copy(arguments = originalCall.arguments.toMutableMap().apply {
-                        contextBook?.let { put("currentBookId", it.id); put("currentBookTitle", it.title) }
-                    })
-                    val started = System.nanoTime()
-                    val result = executeAgentTool(call)
-                    val duration = (System.nanoTime() - started) / 1_000_000
-                    results += result
-                    traces += ToolTrace(call.toolId, com.xinchen.personallibrary.data.ToolRegistry.definition(call.toolId)?.name ?: call.toolId, plan.reason, result.content.lineSequence().firstOrNull().orEmpty().take(120), duration, true)
+            _uiState.update { it.copy(isAnswering = true, activeToolName = "正在执行本地工具", aiAnswer = null, aiError = null, pendingUserMessage = query, retrievalQuery = query, retrievalTrace = emptyList(), toolTrace = emptyList(), agentTrace = emptyList(), sentEvidenceCount = 0, sentProfileCount = 0, sentRecentMessageCount = 0) }
+            runCatching { chatExecutionCoordinator.deterministicTools(chatExecutionRequest(query), ::executeAgentTool) }
+                .onSuccess { result ->
+                    when (result) {
+                        null -> {
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
+                            executeDynamicAgent(query)
+                        }
+                        is DeterministicToolExecution.Invalid -> {
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, toolTrace = result.traces.map { trace -> trace.toUiTrace() }) }
+                            executeDynamicAgent(query)
+                        }
+                        is DeterministicToolExecution.Grounded -> finishAgentAnswer(
+                            query,
+                            result.answer,
+                            result.observations,
+                            result.traces.map { trace -> trace.toUiTrace() },
+                            listOf(AgentStepTrace(1, "DETERMINISTIC_TOOL", "确定性工具计划")),
+                        )
+                        is DeterministicToolExecution.Direct -> {
+                            chatHistoryRepository.saveToolResponse(query, result.response, result.evidence)
+                            refreshEmbeddingsAfterChatSave()
+                            _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = result.response, answerUncertainty = null, answerMode = "TOOL_RESULT", aiError = null, toolTrace = result.traces.map { trace -> trace.toUiTrace() }) }
+                        }
+                    }
                 }
-                val validation = ToolResultValidator.validate(plan, results)
-                if (!validation.isValid) {
-                    traces += ToolTrace(plan.calls.first().toolId, "结果契约校验", plan.reason, validation.reason, 0, false)
-                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, toolTrace = traces) }
-                    executeDynamicAgent(query)
-                    return@launch
+                .onFailure { error ->
+                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败") }
+                    persistLostUserMessage(query)
                 }
-                val evidence = results.flatMap { it.evidence }.distinctBy { it.ownerId }
-                if (plan.useModelAfterTools) {
-                    val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key，才能整理这次工具结果")
-                    _uiState.update { it.copy(activeToolName = "正在根据本地证据组织回答", toolTrace = traces) }
-                    val observations = results.map { AgentObservation(it.toolId, it.content, it.evidence) }
-                    val answer = agentRepository.finalAnswer(workerUrl, directAuthorization(), selectedModelId(), query, observations)
-                    finishAgentAnswer(
-                        query,
-                        answer,
-                        observations,
-                        traces,
-                        listOf(AgentStepTrace(1, "DETERMINISTIC_TOOL", plan.reason, plan.calls.firstOrNull()?.toolId)),
-                    )
-                } else {
-                    val response = results.joinToString("\n\n") { it.content }
-                    persistToolResponse(query, response, evidence)
-                    _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "TOOL_RESULT", aiError = null, toolTrace = traces) }
+        }
+    }
+
+    private fun chatExecutionRequest(query: String, workerUrl: String = aiServiceUrl()): ChatExecutionRequest {
+        val state = _uiState.value
+        val modelPath = embeddingSettings.getModelPath()
+        val tokenizerPath = embeddingSettings.getTokenizerPath()
+        return ChatExecutionRequest(
+            query = query,
+            workerUrl = workerUrl,
+            authorization = directAuthorization(),
+            modelProvider = selectedModelId(),
+            modelPath = modelPath,
+            tokenizerPath = tokenizerPath,
+            embeddedChunkCount = state.embeddedChunkCount,
+            embeddingAssetsAvailable = File(modelPath).isFile && File(tokenizerPath).isFile,
+            currentBook = currentAgentBookContext(),
+        )
+    }
+
+    private suspend fun handlePersonalRagResult(query: String, result: PersonalRagExecution) {
+        when (result) {
+            is PersonalRagExecution.SetupRequired -> {
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null) }
+                message(result.message)
+            }
+            is PersonalRagExecution.Direct -> {
+                val hit = result.hit
+                val response = buildString {
+                    append("我在本地知识库中找到了这条内容：\n\n").append(hit.content)
+                    val source = listOf(hit.bookTitle, hit.chapterTitle).filter(String::isNotBlank).joinToString(" · ")
+                    if (source.isNotBlank()) append("\n\n来源：").append(source)
                 }
-            } catch (error: Throwable) {
-                traces += ToolTrace(plan.calls.firstOrNull()?.toolId.orEmpty(), "本地工具", plan.reason, error.message ?: "执行失败", 0, false)
-                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiError = error.message ?: "本地工具执行失败", toolTrace = traces) }
+                updateRetrievalTrace(result.retrieved, listOf(hit))
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = response, answerUncertainty = null, answerMode = "DIRECT", analysisResults = listOf(AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score))) }
+                chatHistoryRepository.saveLocalResponse(query, response, hit)
+                refreshEmbeddingsAfterChatSave()
+            }
+            is PersonalRagExecution.Fallback -> {
+                updateRetrievalTrace(result.retrieved, result.selected)
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, analysisResults = result.selected.map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }, saveMessage = if (result.selected.isEmpty()) "没有找到足够相关的内容" else null) }
+            }
+            is PersonalRagExecution.Grounded -> {
+                updateRetrievalTrace(result.retrieved, result.selected)
+                _uiState.update { it.copy(isAnswering = false, activeToolName = null, pendingUserMessage = null, aiAnswer = result.answer.answer, answerUncertainty = result.answer.uncertainty.takeIf(String::isNotBlank), answerMode = result.answer.responseMode, analysisResults = result.selected.filter { hit -> hit.ownerType != "PROFILE" }.take(8).map { hit -> AnalysisHit(hit.layer, hit.status, hit.bookTitle, hit.chapterTitle, hit.content, hit.score) }) }
+                chatHistoryRepository.saveGroundedRagResponse(query, result.answer, result.selected)
+                viewModelScope.launch {
+                    val workerUrl = aiServiceUrl()
+                    if (workerUrl.isNotBlank()) runCatching { timelineCoordinator.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
+                    generateEmbeddings()
+                }
             }
         }
     }
 
-    private suspend fun executeAgentTool(call: com.xinchen.personallibrary.data.ToolCall): ToolExecutionResult = when (call.toolId) {
-        "sync_weread" -> {
-            val key = apiKeyStore.getWeReadKey() ?: error("请先在设置中连接微信读书")
-            val result = repository.syncWeRead(key)
-            aiServiceUrl().takeIf(String::isNotBlank)?.let { workerUrl ->
-                runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
-                runCatching { timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
-            }
-            ToolExecutionResult(call.toolId, "微信读书同步完成：${result.bookCount} 本书、${result.highlightCount} 条划线、${result.reflectionCount} 个想法。", changedState = true)
-        }
-        "update_long_term_profile" -> {
-            val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key")
-            val count = profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
-            ToolExecutionResult(call.toolId, if (count > 0) "长期画像已根据 $count 条新增或变化的个人证据更新。" else "长期画像已经是最新状态。", changedState = count > 0)
-        }
-        "generate_timeline" -> {
-            val workerUrl = aiServiceUrl().takeIf(String::isNotBlank) ?: error("请先在设置中填写当前模型的 API Key")
-            profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
-            val result = timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId())
-            _uiState.update { it.copy(timelineDarkLineNotice = result.darkLineNotice()) }
-            ToolExecutionResult(call.toolId, result.timelineMessage(), changedState = result.monthlyPeriodsGenerated > 0 || result.darkLineEntries > 0)
-        }
-        "rebuild_embeddings" -> {
-            val modelPath = embeddingSettings.getModelPath()
-            val tokenizerPath = embeddingSettings.getTokenizerPath()
-            require(File(modelPath).isFile && File(tokenizerPath).isFile) { "本地 Embedding 模型或分词器不可用" }
-            var completed = 0
-            localEmbeddingRepository.embedAll(modelPath, tokenizerPath) { completed = it }
-            ToolExecutionResult(call.toolId, "本地语义检索向量已更新，共处理 $completed 个片段。", changedState = true)
-        }
-        "switch_ai_model" -> {
-            val query = call.arguments["query"].orEmpty().lowercase()
-            val model = AiModels.all.firstOrNull { item ->
-                query.contains(item.id.lowercase()) || query.contains(item.displayName.lowercase()) ||
-                    (item.id == "xiaomi" && query.contains("小米")) || (item.id == "openai" && query.contains("gpt"))
-            } ?: error("没有识别到要切换的模型")
-            embeddingSettings.saveAiModelId(model.id)
-            _uiState.update { it.copy(selectedAiModelId = model.id) }
-            ToolExecutionResult(call.toolId, "已切换到 ${model.displayName}。后续回答、画像和时间轴将使用该模型。", changedState = true)
-        }
-        else -> localToolExecutor.execute(call)
-    }
-
-    private suspend fun persistToolResponse(query: String, response: String, evidence: List<com.xinchen.personallibrary.data.ToolEvidence>) {
-        val assistantId = UUID.randomUUID().toString()
-        val citations = evidence.take(16).mapIndexed { index, item ->
-            MessageCitationEntity(assistantId, "EVIDENCE:${item.ownerId}", "EVIDENCE", item.ownerId, "本地工具精确读取", index, item.bookTitle, item.chapterTitle, item.content)
-        }
-        repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, response, citations)
-        repository.rebuildAnalysisIndex()
-        if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
-    }
-
-    private suspend fun persistStructuredAgentResponse(
-        query: String,
-        answer: com.xinchen.personallibrary.data.GroundedAnswer,
-        evidence: List<ToolEvidence>,
-    ) {
-        val assistantId = UUID.randomUUID().toString()
-        val evidenceById = evidence.associateBy { "EVIDENCE:${it.ownerId}" }
-        val citations = answer.citations.mapIndexedNotNull { index, citation -> evidenceById[citation.citationId]?.let { item ->
-            MessageCitationEntity(assistantId, citation.citationId, "EVIDENCE", item.ownerId, citation.reason, index, item.bookTitle, item.chapterTitle, item.content)
+    private fun applyChatProgress(progress: ChatProgress) {
+        _uiState.update { state -> when (progress) {
+            is ChatProgress.Planning -> state.copy(activeToolName = "正在规划第 ${progress.step} 步")
+            is ChatProgress.ActiveTool -> state.copy(activeToolName = progress.name)
+            is ChatProgress.ToolTrace -> state.copy(toolTrace = progress.items.map { trace -> trace.toUiTrace() })
+            is ChatProgress.AgentTrace -> state.copy(agentTrace = progress.items.map { step -> step.toUiTrace() })
         } }
-        val sections = buildList {
-            answer.keyPoints.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "KEY_POINT", index, point.statement)) }
-            answer.counterEvidence.forEachIndexed { index, point -> add(MessageAnswerSectionEntity(assistantId, "COUNTER_EVIDENCE", index, point.statement)) }
-            add(MessageAnswerSectionEntity(assistantId, "RESPONSE_MODE", 0, answer.responseMode))
-            if (answer.uncertainty.isNotBlank()) add(MessageAnswerSectionEntity(assistantId, "UNCERTAINTY", 0, answer.uncertainty))
-        }
-        val links = buildList {
-            answer.keyPoints.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantId, "KEY_POINT", index, it.citationId)) } }
-            answer.counterEvidence.forEachIndexed { index, point -> point.citations.forEach { add(AnswerSectionCitationEntity(assistantId, "COUNTER_EVIDENCE", index, it.citationId)) } }
-        }
-        repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, answer.answer, citations, sections, links)
-        repository.rebuildAnalysisIndex()
+    }
+
+    private fun ChatToolTrace.toUiTrace() = ToolTrace(toolId, name, reason, resultSummary, durationMs, succeeded)
+    private fun ChatAgentStep.toUiTrace() = AgentStepTrace(step, action, reason, toolId)
+    private fun refreshEmbeddingsAfterChatSave() {
         if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
     }
 
-    private suspend fun persistLocalResponse(query: String, response: String, hit: com.xinchen.personallibrary.data.LayeredSemanticHit? = null) {
-        val assistantId = UUID.randomUUID().toString()
-        val citations = hit?.let { item ->
-            listOf(MessageCitationEntity(assistantId, "${item.ownerType}:${item.ownerId}", item.ownerType, item.ownerId, "本地高置信度直接命中", 0, item.bookTitle, item.chapterTitle, item.content))
-        }.orEmpty()
-        repository.saveConversationExchange(repository.currentConversationId(), UUID.randomUUID().toString(), query, assistantId, response, citations)
-        repository.rebuildAnalysisIndex()
-        if (_uiState.value.hasLocalEmbeddingModel && _uiState.value.hasLocalTokenizer) generateEmbeddings()
+    private suspend fun executeAgentTool(call: com.xinchen.personallibrary.data.ToolCall): ToolExecutionResult {
+        val outcome = chatToolFacade.execute(call, chatExecutionRequest(call.arguments["query"].orEmpty()))
+        outcome.selectedModelId?.let { modelId -> _uiState.update { it.copy(selectedAiModelId = modelId) } }
+        outcome.timelineGeneration?.let { generated -> _uiState.update { it.copy(timelineDarkLineNotice = generated.darkLineNotice()) } }
+        return outcome.result
     }
 
     fun endConversation() {
         if (_uiState.value.isAnswering) return message("请等待当前回答完成")
         viewModelScope.launch {
-            runCatching { repository.endConversation() }
+            runCatching { chatHistoryRepository.endConversation() }
                 .onSuccess { summary ->
                     _uiState.update { it.copy(aiAnswer = null, aiError = null, retrievalTrace = emptyList(), toolTrace = emptyList(), saveMessage = if (summary == null) "当前没有需要沉淀的对话" else "本轮对话已沉淀到知识库") }
                     if (summary != null) {
                         val workerUrl = aiServiceUrl()
                         if (workerUrl.isNotBlank()) {
-                            runCatching { profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId()) }
-                                .onFailure { error -> Log.e("XinchenProfile", "Profile refresh after conversation failed", error) }
-                            runCatching { timelineRepository.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
+                            runCatching { timelineCoordinator.generate(workerUrl, directAuthorization(), true, selectedModelId()) }
                                 .onFailure { error -> Log.e("XinchenTimeline", "Timeline refresh after conversation failed", error) }
                         }
                         generateEmbeddings()
@@ -891,15 +725,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun generateTimeline(force: Boolean, notify: Boolean) {
         val workerUrl = aiServiceUrl()
         if (workerUrl.isBlank()) {
-            if (notify) _uiState.update { it.copy(timelineDarkLineNotice = "请先在设置中填写当前模型的 API Key，再生成细流长廊。") }
+            if (notify) _uiState.update { it.copy(saveMessage = "请先在设置中填写当前模型的 API Key，再生成细流长廊。") }
             return
         }
         if (_uiState.value.isTimelineLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isTimelineLoading = true) }
             runCatching {
-                profileRepository.updateProfile(workerUrl, directAuthorization(), selectedModelId())
-                timelineRepository.generate(workerUrl, directAuthorization(), force, selectedModelId())
+                timelineCoordinator.generate(workerUrl, directAuthorization(), force, selectedModelId())
             }
                 .onSuccess { result ->
                     _uiState.update {
