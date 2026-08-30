@@ -20,6 +20,7 @@ import com.xinchen.personallibrary.data.BookContextSearchRepository
 import com.xinchen.personallibrary.data.TimelinePeriod
 import com.xinchen.personallibrary.data.TimelineDarkLine
 import com.xinchen.personallibrary.data.DarkLineGenerationStatus
+import com.xinchen.personallibrary.data.DailyRecallPolicy
 import com.xinchen.personallibrary.data.TimelineGenerationResult
 import com.xinchen.personallibrary.data.ViewpointCandidate
 import com.xinchen.personallibrary.infrastructure.local.ViewpointChangeEntity
@@ -60,6 +61,7 @@ import java.time.Instant
 import android.net.Uri
 import android.util.Log
 import java.io.File
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,6 +73,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 data class Thought(val id: Long, val content: String, val source: String, val mood: String, val date: String)
+
+data class RecallCard(val kindLabel: String, val content: String, val date: String, val bookTitle: String, val bookId: String)
+
+private data class RecallPoolEntry(override val recallId: String, override val recallKind: String, override val recallContent: String, override val recallAtSeconds: Long, override val recallBookId: String?, override val recallBookTitle: String) : DailyRecallPolicy.Candidate
 data class Book(val id: String, val title: String, val uri: String, val progress: Float = 0f, val author: String = "", val source: String = "local", val highlightCount: Int = 0, val reflectionCount: Int = 0, val coverUrl: String? = null, val intro: String = "", val category: String = "", val deepLink: String? = null, val readingState: String = "UNKNOWN")
 data class Highlight(val id: String, val chapter: String, val text: String, val date: String, val bookId: String = "", val bookTitle: String = "")
 data class Reflection(val id: String, val chapter: String, val content: String, val highlightText: String?, val date: String, val bookId: String = "", val bookTitle: String = "")
@@ -101,6 +107,7 @@ data class MainUiState(
     val sentEvidenceCount: Int = 0, val sentProfileCount: Int = 0, val sentRecentMessageCount: Int = 0,
     val timelinePeriods: List<TimelinePeriod> = emptyList(), val timelineDarkLines: List<TimelineDarkLine> = emptyList(), val isTimelineLoading: Boolean = false,
     val viewpointCandidates: List<ViewpointCandidate> = emptyList(), val viewpointConfirmed: List<ViewpointChangeEntity> = emptyList(), val isViewpointLoading: Boolean = false,
+    val dailyRecall: RecallCard? = null,
     val timelineDarkLineNotice: String? = null,
     val profileClaims: List<ProfileCard> = emptyList(), val selectedProfile: ProfileDetailCard? = null, val isProfileLoading: Boolean = false,
     val homeRecommendations: List<HomeRecommendation> = emptyList(),
@@ -161,14 +168,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.collect { (books, thoughts, count) -> _uiState.update { state -> state.copy(books = books, thoughts = thoughts, analysisChunkCount = count, selectedBook = state.selectedBook?.let { selected -> books.find { book -> book.id == selected.id } ?: selected } ?: books.firstOrNull()) } }
         }
         viewModelScope.launch {
-            combine(dao.observeAllHighlights(), dao.observeAllReflections(), repository.books) { highlights, reflections, books ->
+            combine(dao.observeAllHighlights(), dao.observeAllReflections(), repository.books, dao.observeThoughts()) { highlights, reflections, books, thoughts ->
                 val titles = books.associate { it.id to it.title }
-                Pair(
+                val recallPool = highlights.map { RecallPoolEntry(it.id, DailyRecallPolicy.KIND_HIGHLIGHT, it.text, it.createdAt, it.bookId, titles[it.bookId].orEmpty()) } +
+                    reflections.map { RecallPoolEntry(it.id, DailyRecallPolicy.KIND_REFLECTION, it.content, it.createdAt, it.bookId, titles[it.bookId].orEmpty()) } +
+                    thoughts.map { RecallPoolEntry("thought:${it.id}", DailyRecallPolicy.KIND_THOUGHT, it.content, it.createdAt / 1000, null, "") }
+                val recall = DailyRecallPolicy.pick(pool = recallPool, today = LocalDate.now())?.let { item ->
+                    RecallCard(when (item.recallKind) { DailyRecallPolicy.KIND_HIGHLIGHT -> "划线"; DailyRecallPolicy.KIND_REFLECTION -> "想法"; else -> "记录" }, item.recallContent, formatUnixDate(item.recallAtSeconds), item.recallBookTitle, item.recallBookId.orEmpty())
+                }
+                Triple(
                     highlights.map { Highlight(it.id, it.chapterTitle.ifBlank { "全书划线" }, it.text, formatUnixDate(it.createdAt), it.bookId, titles[it.bookId].orEmpty()) },
                     reflections.map { Reflection(it.id, it.chapterTitle.ifBlank { "全书想法" }, it.content, it.highlightText, formatUnixDate(it.createdAt), it.bookId, titles[it.bookId].orEmpty()) },
+                    recall,
                 )
-            }.collect { (highlights, reflections) ->
-                _uiState.update { it.copy(libraryHighlights = highlights, libraryReflections = reflections) }
+            }.collect { (highlights, reflections, recall) ->
+                _uiState.update { it.copy(libraryHighlights = highlights, libraryReflections = reflections, dailyRecall = recall) }
             }
         }
         viewModelScope.launch { repository.activityTimestamps.collect { timestamps -> _uiState.update { it.copy(activityTimestamps = timestamps) } } }

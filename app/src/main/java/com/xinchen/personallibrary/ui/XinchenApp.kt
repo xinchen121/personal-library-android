@@ -147,7 +147,7 @@ fun XinchenApp(viewModel: MainViewModel = viewModel()) {
         },
     ) { padding ->
         NavHost(navController, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation); navController.navigate("reader") }, { book -> viewModel.selectBook(book); navController.navigate("reader") }, onNavigate = navController::navigate, displayName = state.displayName) }
+            composable("home") { HomeScreen(state.books, state.thoughts, state.activityTimestamps, state.homeRecommendations, state.personalizationReady, state.isTimelineLoading, viewModel::refreshRecommendations, { recommendation, action -> viewModel.feedbackRecommendation(recommendation, action) }, { recommendation -> viewModel.selectRecommendedBook(recommendation); navController.navigate("reader") }, { book -> viewModel.selectBook(book); navController.navigate("reader") }, onNavigate = navController::navigate, displayName = state.displayName, dailyRecall = state.dailyRecall) }
             composable("library") { LibraryScreen(state.books, viewModel::importBook) { book -> viewModel.selectBook(book); navController.navigate("reader") } }
             composable("highlights") { HighlightArchiveScreen(state.libraryHighlights) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
             composable("thoughts") { ThoughtArchiveScreen(state.libraryReflections, state.thoughts) { bookId -> state.books.find { it.id == bookId }?.let { viewModel.selectBook(it); navController.navigate("reader") } } }
@@ -176,9 +176,25 @@ private fun Page(title: String, eyebrow: String, subtitle: String, content: @Com
 }
 
 @Composable
-internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, personalizationReady: Boolean, timelineLoading: Boolean, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onOpenBook: (Book) -> Unit = {}, onNavigate: (String) -> Unit, displayName: String = "新晨") = Page("我的阅读看板", "$displayName · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
+internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTimestamps: List<Long>, recommendations: List<HomeRecommendation>, personalizationReady: Boolean, timelineLoading: Boolean, onRefreshRecommendations: () -> Unit, onFeedback: (HomeRecommendation, String) -> Unit, onOpenRecommendation: (HomeRecommendation) -> Unit, onOpenBook: (Book) -> Unit = {}, onNavigate: (String) -> Unit, displayName: String = "新晨", dailyRecall: RecallCard? = null) = Page("我的阅读看板", "$displayName · 个性化图书馆", "阅读、划线与思考，都在这里慢慢留下轨迹。") {
     val highlights = books.sumOf { it.highlightCount }
     val reflections = books.sumOf { it.reflectionCount } + thoughts.size
+    dailyRecall?.let { recall ->
+        Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1E8D3))) {
+            Column(Modifier.padding(17.dp)) {
+                Text("过去的你 · ${recall.date}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(recall.content, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
+                Text(if (recall.bookTitle.isNotBlank()) "当时你正在读《${recall.bookTitle}》 · ${recall.kindLabel}" else "当时留下的${recall.kindLabel}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if (recall.bookId.isNotBlank()) {
+                        val book = books.find { it.id == recall.bookId }
+                        if (book != null) Button(onClick = { onOpenBook(book) }, shape = RoundedCornerShape(11.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 6.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("查看当时记录", fontSize = 12.sp) }
+                    }
+                    Button(onClick = { onNavigate("record") }, shape = RoundedCornerShape(11.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEFE9DC))) { Text("补充现在的想法", fontSize = 12.sp, color = Ink) }
+                }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DashboardMetric("书架", "${books.size}", "本", SoftBlue, Modifier.weight(1f)) { onNavigate("library") }
         DashboardMetric("划线", "$highlights", "条", SoftPurple, Modifier.weight(1f)) { onNavigate("highlights") }
