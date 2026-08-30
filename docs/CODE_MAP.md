@@ -93,7 +93,7 @@ MainViewModel.generateTimeline
 | 书架 | LibraryScreen | 书列表 + 文件导入 |
 | 阅读 | ReaderScreen、RecommendationExplanationCard | 书详情：划线、想法、关联书、问 AI 入口 |
 | 记录 | RecordScreen | 手动写想法表单 |
-| 时间轴 | TimelineScreen（总览大厅/观点演变/细流长廊三分段）、ViewpointEvolutionScreen、ViewpointCandidateCard、ViewpointConfirmedCard、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
+| 时间轴 | TimelineScreen（总览大厅/成长脉络两分段；成长脉络=观点演变候选+确认节点+五条暗线合并视图）、ViewpointEvolutionScreen、ViewpointCandidateCard、ViewpointConfirmedCard、TimelineOverview、OverviewPeriodCard、DarkLineGallery、DarkLineEntryCard、TopicTimelineAnalysis、TimelineReason | 总览大厅（月度小传）+ 细流长廊（五条暗线），含纯函数 formatYearMonth/monthEvidenceLabel/darkLineEvidenceLabel/darkLineReasonNote/bookMentionPrefix/bookContextDraft |
 | 对话 | ChatBubble、CitationCardView、CitationDetailScreen | 消息气泡 + 引用卡 + 引用详情 |
 | 轨迹 | RetrievalTraceScreen、agentActionLabel、retrievalLayer、uncertaintyLabel | 工具与检索过程页（透明化） |
 | 画像 | ProfileScreen、ProfileDetailScreen、profileStatus | 画像确认/拒绝/删除 |

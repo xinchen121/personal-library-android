@@ -83,13 +83,13 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-private val Ink = Color(0xFF344A78)
-private val Cream = Color(0xFFF3F5FA)
+private val Ink = Color(0xFF46165F)
+private val Cream = Color(0xFFF7F3FA)
 private val Gold = Color(0xFFE07A5F)
-private val Muted = Color(0xFF66728A)
-private val Line = Color(0xFFDDE2EE)
-private val Faint = Color(0xFFA7B0C2)
-private val SoftBlue = Color(0xFFE8EDF8)
+private val Muted = Color(0xFF7A6B8A)
+private val Line = Color(0xFFE4DAEE)
+private val Faint = Color(0xFFB3A6C4)
+private val SoftLilac = Color(0xFFEFE8F8)
 private val SoftCoral = Color(0xFFFFECE7)
 private val SoftPurple = Color(0xFFEEEAF8)
 
@@ -197,7 +197,7 @@ internal fun HomeScreen(books: List<Book>, thoughts: List<Thought>, activityTime
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DashboardMetric("书架", "${books.size}", "本", SoftBlue, Modifier.weight(1f)) { onNavigate("library") }
+        DashboardMetric("书架", "${books.size}", "本", SoftLilac, Modifier.weight(1f)) { onNavigate("library") }
         DashboardMetric("划线", "$highlights", "条", SoftPurple, Modifier.weight(1f)) { onNavigate("highlights") }
         DashboardMetric("想法", "$reflections", "条", SoftCoral, Modifier.weight(1f)) { onNavigate("thoughts") }
     }
@@ -267,7 +267,7 @@ private fun PersonalizationRecommendationSection(
                     lineHeight = 22.sp,
                     modifier = Modifier.padding(top = 7.dp),
                 )
-                Text("前往时间轴 →", color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("前往时间轴 →", color = Color(0xFFD8C7E8), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
         return
@@ -300,7 +300,7 @@ private fun RecommendationExpandableCard(
     onFeedback: (String) -> Unit,
 ) {
     val primary = if (featured) Color.White else Ink
-    val secondary = if (featured) Color(0xFFCBD5DF) else Muted
+    val secondary = if (featured) Color(0xFFD8C7E8) else Muted
     Card(
         Modifier.fillMaxWidth().padding(bottom = 11.dp),
         shape = RoundedCornerShape(21.dp),
@@ -374,7 +374,7 @@ internal fun ThoughtArchiveScreen(reflections: List<Reflection>, thoughts: List<
 
 @Composable private fun BookCover(book: Book, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(9.dp)
-    Box(modifier.clip(shape).background(SoftBlue).border(0.5.dp, Line, shape), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(shape).background(SoftLilac).border(0.5.dp, Line, shape), contentAlignment = Alignment.Center) {
         if (!book.coverUrl.isNullOrBlank()) {
             AsyncImage(model = book.coverUrl, contentDescription = "《${book.title}》封面", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
@@ -408,9 +408,9 @@ internal fun ThoughtArchiveScreen(reflections: List<Reflection>, thoughts: List<
                         val count = counts[day] ?: 0
                         val color = when {
                             day == 0 -> Color.Transparent
-                            count == 0 -> Color(0xFFF0F2F7)
-                            count.toFloat() / maxCount < .34f -> Color(0xFFC8D2E8)
-                            count.toFloat() / maxCount < .67f -> Color(0xFF788EBB)
+                            count == 0 -> Color(0xFFF5F0FA)
+                            count.toFloat() / maxCount < .34f -> Color(0xFFD9C2EC)
+                            count.toFloat() / maxCount < .67f -> Color(0xFF9B7BC4)
                             else -> Ink
                         }
                         Box(Modifier.weight(1f).height(30.dp).background(color, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
@@ -501,10 +501,10 @@ private fun RecommendationExplanationCard(item: HomeRecommendation) {
             Text("为什么此刻推荐给你", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(item.reasonNow, color = Color.White, fontSize = 14.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 9.dp))
             if (item.matchedTopics.isNotEmpty()) {
-                Text(item.matchedTopics.joinToString(" · "), color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                Text(item.matchedTopics.joinToString(" · "), color = Color(0xFFD8C7E8), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
             }
             if (item.caveat.isNotBlank()) {
-                Text("说明：${item.caveat}", color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("说明：${item.caveat}", color = Color(0xFFD8C7E8), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -589,15 +589,15 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
     var mode by rememberSaveable { mutableStateOf("总览") }
 
     Page(
-        when (mode) { "总览" -> "翻阅你的月度长卷"; "观点演变" -> "一个问题，看见自己怎么变"; else -> "沿着五条暗线慢慢阅读自己" },
+        if (mode == "总览") "翻阅你的月度长卷" else "沿着变化，慢慢阅读自己",
         "思想时间轴",
-        when (mode) { "总览" -> "每个月一篇有标题的小传，主线与次要主题自然交融。"; "观点演变" -> "只有你确认过的变化才会成为演变节点。"; else -> "每条暗线都有自己的标题，并只在有证据的月份留下深度记录。" },
+        if (mode == "总览") "每个月一篇有标题的小传，主线与次要主题自然交融。" else "你自己确认的观点变化，加上五条固定暗线，同属一条成长脉络。",
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp).background(Color(0xFFEFE9DC), RoundedCornerShape(16.dp)).padding(4.dp)) {
-            listOf("总览大厅", "观点演变", "细流长廊").forEach { item ->
+            listOf("总览大厅", "成长脉络").forEach { item ->
                 Text(
                     item,
-                    Modifier.weight(1f).clickable { mode = if (item == "总览大厅") "总览" else item }.background(if ((mode == "总览" && item == "总览大厅") || mode == item) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).padding(vertical = 11.dp),
+                    Modifier.weight(1f).clickable { mode = if (item == "总览大厅") "总览" else "脉络" }.background(if ((mode == "总览" && item == "总览大厅") || mode == item) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).padding(vertical = 11.dp),
                     color = if ((mode == "总览" && item == "总览大厅") || mode == item) Ink else Muted,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -608,9 +608,9 @@ private fun TimelineScreen(periods: List<TimelinePeriod>, darkLines: List<Timeli
 
         if (mode == "总览") {
             TimelineOverview(periods, loading, onRefresh)
-        } else if (mode == "观点演变") {
-            ViewpointEvolutionScreen(viewpointCandidates, viewpointConfirmed, viewpointLoading, onConfirmViewpoint, onDismissViewpoint)
         } else {
+            ViewpointEvolutionScreen(viewpointCandidates, viewpointConfirmed, viewpointLoading, onConfirmViewpoint, onDismissViewpoint)
+            SectionTitle("五条暗线 · 细流长廊")
             DarkLineGallery(darkLines, darkLineNotice, loading, onRefresh)
         }
     }
@@ -697,7 +697,7 @@ internal fun TimelineOverview(periods: List<TimelinePeriod>, loading: Boolean, o
         Column(Modifier.padding(18.dp)) {
             Text("总览大厅", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("你的每个月，都是长卷中的一章。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
-            Text("小传只使用当月记录；点开后可以核对判断依据。", color = Color(0xFFCBD5DF), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("小传只使用当月记录；点开后可以核对判断依据。", color = Color(0xFFD8C7E8), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
     SectionTitle("月度小传")
@@ -732,7 +732,7 @@ private fun OverviewPeriodCard(period: TimelinePeriod, previous: TimelinePeriod?
     val reasons = TimelineNarratives.reasons(period)
     Row(Modifier.fillMaxWidth().padding(bottom = 13.dp).height(IntrinsicSize.Min)) {
         Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFBBC2C8), CircleShape))
+            Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFC4B4D4), CircleShape))
             Box(Modifier.width(2.dp).weight(1f).background(Color(0xFFE2DED5)))
         }
         Card(Modifier.weight(1f).padding(start = 12.dp).clickable(onClick = onToggle), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -792,7 +792,7 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = nu
         Column(Modifier.padding(18.dp)) {
             Text("细流长廊", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("五条暗线，各自拥有一间阅览室。", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
-            Text("同一条记录可以照亮多条暗线，但每条线都必须给出自己的解释和依据。", color = Color(0xFFCBD5DF), fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("同一条记录可以照亮多条暗线，但每条线都必须给出自己的解释和依据。", color = Color(0xFFD8C7E8), fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
     if (notice != null) {
@@ -820,7 +820,7 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = nu
             Column(Modifier.padding(15.dp)) {
                 Text(line.title, color = if (selected) Gold else Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(line.path, color = if (selected) Color.White else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                Text("${line.entries.size} 个有记录月份", color = if (selected) Color(0xFFCBD5DF) else Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("${line.entries.size} 个有记录月份", color = if (selected) Color(0xFFD8C7E8) else Gold, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
@@ -873,7 +873,7 @@ internal fun DarkLineGallery(lines: List<TimelineDarkLine>, notice: String? = nu
 private fun DarkLineEntryCard(entry: TimelineDarkLineEntry, current: Boolean, expanded: Boolean, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 13.dp).height(IntrinsicSize.Min)) {
         Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFBBC2C8), CircleShape))
+            Box(Modifier.size(14.dp).background(if (current) Gold else Color(0xFFC4B4D4), CircleShape))
             Box(Modifier.width(2.dp).weight(1f).background(Color(0xFFE2DED5)))
         }
         Card(Modifier.weight(1f).padding(start = 12.dp).clickable(onClick = onToggle), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -952,7 +952,7 @@ internal fun TopicTimelineAnalysis(selectedTopics: Set<String>, periods: List<Ti
 
 @Composable
 private fun TimelineReason(content: String, note: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 9.dp).background(SoftBlue, RoundedCornerShape(13.dp)).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 9.dp).background(SoftLilac, RoundedCornerShape(13.dp)).padding(12.dp)) {
         Text(content, color = Ink, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
         Text(note, color = Muted, fontSize = 10.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
     }
@@ -1043,7 +1043,7 @@ private fun ChatBubble(role: String, content: String, meta: String, citations: L
             Column(Modifier.padding(14.dp)) {
                 Text(if (user) "你" else "AI 回答", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(content, color = if (user) Color.White else Ink, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.padding(top = 5.dp))
-                Text(meta, color = if (user) Color(0xFFCBD5DF) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+                Text(meta, color = if (user) Color(0xFFD8C7E8) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
                 if (!user && keyPoints.isNotEmpty()) {
                     Text("关键判断", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
                     keyPoints.forEachIndexed { index, point ->
@@ -1094,7 +1094,7 @@ private fun CitationDetailScreen(detail: com.xinchen.personallibrary.data.Citati
             Column(Modifier.padding(17.dp)) {
                 Text(when (detail.kind) { "PROFILE" -> "长期画像"; "COGNITIVE" -> "认知结论"; else -> "原始证据" }, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(detail.title, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
-                if (detail.reason.isNotBlank()) Text("引用原因：${detail.reason}", color = Color(0xFFCBD5DF), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+                if (detail.reason.isNotBlank()) Text("引用原因：${detail.reason}", color = Color(0xFFD8C7E8), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
                 if (detail.isSnapshotFallback) Text("原片段已变化，当前显示回答生成时保存的本地快照。", color = Color(0xFFFFD98A), fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
             }
         }
@@ -1119,7 +1119,7 @@ private fun RetrievalTraceScreen(query: String, agentSteps: List<AgentStepTrace>
         Column(Modifier.padding(17.dp)) {
             Text("用户问题", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(query.ifBlank { "尚未进行检索" }, color = Color.White, fontSize = 17.sp, lineHeight = 25.sp, modifier = Modifier.padding(top = 7.dp))
-            Text(when { trace.isNotEmpty() -> "发送给 $modelName：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话"; agentSteps.isNotEmpty() -> "由 $modelName 动态选择下一步，最多执行 3 次只读工具"; else -> "本次由本地规则或工具直接回答" }, color = Color(0xFFCBD5DF), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
+            Text(when { trace.isNotEmpty() -> "发送给 $modelName：$evidenceCount 条相关证据 · $profileCount 条长期画像 · $messageCount 条近期对话"; agentSteps.isNotEmpty() -> "由 $modelName 动态选择下一步，最多执行 3 次只读工具"; else -> "本次由本地规则或工具直接回答" }, color = Color(0xFFD8C7E8), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 9.dp))
         }
     }
     if (agentSteps.isNotEmpty()) {
@@ -1137,7 +1137,7 @@ private fun RetrievalTraceScreen(query: String, agentSteps: List<AgentStepTrace>
     if (tools.isNotEmpty()) {
         SectionTitle("执行工具 · ${tools.size} 个")
         tools.forEachIndexed { index, item ->
-            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (item.succeeded) SoftBlue else SoftCoral)) {
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = if (item.succeeded) SoftLilac else SoftCoral)) {
                 Column(Modifier.padding(15.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${index + 1}. ${item.name}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1159,7 +1159,7 @@ private fun RetrievalTraceScreen(query: String, agentSteps: List<AgentStepTrace>
                 }
                 Text(item.content, color = Ink, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
                 if (item.source.isNotBlank()) Text(item.source, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
-                LinearProgressIndicator(progress = { item.score.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), color = if (item.sentToAi) Gold else Color(0xFFBBC2C8), trackColor = Color(0xFFE9E5DC))
+                LinearProgressIndicator(progress = { item.score.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), color = if (item.sentToAi) Gold else Color(0xFFC4B4D4), trackColor = Color(0xFFE9E5DC))
                 Text("余弦相似度 ${(item.score * 100).toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -1201,7 +1201,7 @@ private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> 
             Column(Modifier.padding(20.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("你的成长画像", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("更新于 ${profile.updatedAt}", color = Color(0xFF8FA3B8), fontSize = 10.sp)
+                    Text("更新于 ${profile.updatedAt}", color = Color(0xFFA78FC0), fontSize = 10.sp)
                 }
                 profileStatementParagraphs(profile.statement, displayName).forEachIndexed { index, paragraph ->
                     Row(Modifier.fillMaxWidth().padding(top = if (index == 0) 14.dp else 11.dp)) {
@@ -1209,12 +1209,12 @@ private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> 
                         Text(paragraph, color = Color.White, fontSize = 14.5.sp, lineHeight = 25.sp, modifier = Modifier.padding(start = 11.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFF3B4E6B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("事实 ${facts.size} 条", color = Color(0xFFCBD5DF), fontSize = 11.sp)
-                    Text("·", color = Color(0xFF8FA3B8), fontSize = 11.sp)
-                    Text("观点 ${opinions.size} 条", color = Color(0xFFCBD5DF), fontSize = 11.sp)
-                    Text("·", color = Color(0xFF8FA3B8), fontSize = 11.sp)
-                    Text("点击下方依据可核对", color = Color(0xFFCBD5DF), fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp).background(Color(0xFF5C3D7A), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("事实 ${facts.size} 条", color = Color(0xFFD8C7E8), fontSize = 11.sp)
+                    Text("·", color = Color(0xFFA78FC0), fontSize = 11.sp)
+                    Text("观点 ${opinions.size} 条", color = Color(0xFFD8C7E8), fontSize = 11.sp)
+                    Text("·", color = Color(0xFFA78FC0), fontSize = 11.sp)
+                    Text("点击下方依据可核对", color = Color(0xFFD8C7E8), fontSize = 11.sp)
                 }
             }
         }
@@ -1249,7 +1249,7 @@ private fun ProfileScreen(profiles: List<ProfileCard>, onOpen: (ProfileCard) -> 
             }
         }
     }
-    EvidenceGroup("事实依据 · ${facts.size}", facts, SoftBlue)
+    EvidenceGroup("事实依据 · ${facts.size}", facts, SoftLilac)
     EvidenceGroup("观点与偏好 · ${opinions.size}", opinions, Color(0xFFD9A441))
 }
 
@@ -1271,7 +1271,7 @@ private fun ProfileDetailScreen(detail: ProfileDetailCard?, loading: Boolean, on
             Column(Modifier.padding(17.dp)) {
                 Text(profileStatus(item.profile.status), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(item.profile.statement.replace("该用户", "你").replace("用户", "你"), color = Color.White, fontSize = 18.sp, lineHeight = 27.sp, modifier = Modifier.padding(top = 8.dp))
-                Text("置信度 ${(item.profile.confidence * 100).toInt()}%", color = Color(0xFFCBD5DF), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("置信度 ${(item.profile.confidence * 100).toInt()}%", color = Color(0xFFD8C7E8), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
         Text("这条画像准确吗？你的判断会直接影响它参与回答的程度。", color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 12.dp))
